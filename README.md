@@ -1,5 +1,7 @@
 # Arc Forever
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
 让 Arc Browser 彻底脱离官方服务器依赖，安全离线运行，停服后也能一键恢复侧边栏与离线登录态，并通过你自己的 **GitHub 私有仓库 + GitHub Pages 静态页** 实现零服务器跨设备同步。
 
 - **零第三方 Python 依赖**：全部 CLI 工具仅用 Python 3 标准库。
@@ -91,9 +93,10 @@ flowchart LR
 ./bin/arc-forever launch --no-sync
 ```
 
-### 3. 不打补丁也能用：导出书签、冻结设置与 5 平台防火墙规则
+### 3. 已卸载 Arc、Intel Mac、Windows 或不想改二进制怎么办
 
-适用于不想改二进制、已卸载 Arc、Intel Mac 或 Windows 用户：
+- **已卸载 Arc 但仍想恢复（Apple Silicon Mac）**：macOS 卸载应用不会删掉 `~/Library/Application Support/Arc/` 里的侧边栏数据。只要先从 Time Machine、本地旧下载或停服前官方原版归档（`1.176`–`1.178`）找回 `Arc.app`，再按上方「第 2 节：停服后急救」跑 `recover-sidebar` + `init-offline-auth` + `patch`，即可完整恢复 Arc。（本仓库仅托管开源脚本，不直接分发约 890 MB 的闭源官方 `.app` 二进制。）
+- **找不到旧包 / Intel Mac / Windows / 不想改二进制**：可直接导出通用书签，或使用五平台防火墙规则冻结现有安装：
 
 ```bash
 # 解析并导出书签（Netscape HTML 可直接导入 Chrome / Safari / Firefox / Zen）
@@ -156,4 +159,4 @@ flowchart LR
 
 ## 许可证
 
-MIT License，详见 [LICENSE](LICENSE)。
+[MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/the-shop/mitnc)（`LicenseRef-MITNC-1.0`），详见 [LICENSE](LICENSE)。
