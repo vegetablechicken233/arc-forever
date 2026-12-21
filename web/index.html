@@ -3,8 +3,79 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Arc Forever — Sidebar Viewer & Sync Portal</title>
+  <title>Arc Forever — Keep Arc Browser Working Offline After Dec 22, 2026 Shutdown | Spaces Exporter &amp; Sync Portal</title>
+  <meta name="description" content="Keep Arc Browser working offline after the December 22, 2026 shutdown. Rescue signed-out or uninstalled Spaces from StorableSidebar.json, export HTML bookmarks, and sync privately via GitHub with zero servers.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://vegetablechicken233.github.io/arc-forever/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://vegetablechicken233.github.io/arc-forever/">
+  <meta property="og:site_name" content="Arc Forever">
+  <meta property="og:title" content="Arc Forever — Keep Arc Browser Working Offline After Dec 22, 2026 Shutdown">
+  <meta property="og:description" content="Offline macOS patcher for Arc Browser, post-shutdown Spaces rescue from StorableSidebar.json, HTML/Markdown bookmark exporter, and zero-server private GitHub sync.">
+  <meta property="og:image" content="https://vegetablechicken233.github.io/arc-forever/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Arc Forever — Keep Arc Browser Working Offline After Dec 22, 2026">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Arc Forever — Keep Arc Browser Working Offline After Dec 22, 2026 Shutdown">
+  <meta name="twitter:description" content="Keep Arc Browser working offline after Dec 22, 2026. Rescue Spaces from StorableSidebar.json, export HTML bookmarks, and sync via your own private GitHub repo.">
+  <meta name="twitter:image" content="https://vegetablechicken233.github.io/arc-forever/og-image.png">
+
   <link rel="stylesheet" href="./styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Arc Forever",
+        "url": "https://vegetablechicken233.github.io/arc-forever/",
+        "applicationCategory": "BrowserApplication",
+        "operatingSystem": "macOS, Windows, Web",
+        "description": "Open-source offline patcher, post-shutdown Spaces rescue tool, StorableSidebar.json bookmark exporter, and zero-server private GitHub sync toolkit for Arc Browser after the December 22, 2026 shutdown.",
+        "softwareHelp": "https://github.com/vegetablechicken233/arc-forever#readme",
+        "codeRepository": "https://github.com/vegetablechicken233/arc-forever",
+        "license": "https://github.com/vegetablechicken233/arc-forever/blob/main/LICENSE",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can I keep using Arc Browser after December 22, 2026?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. On Apple Silicon Macs, the Arc Forever CLI dynamically patches a separate copy at /Applications/Arc-Offline.app without modifying your original Arc.app, disabling forced sign-out, the farewell banner, and vendor backend calls. On Intel Macs or Windows, you can freeze your install with generated firewall rules or export your Spaces losslessly."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I export Arc Spaces and Pinned Tabs if I already uninstalled Arc?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Uninstalling Arc.app on macOS leaves your sidebar data in ~/Library/Application Support/Arc/StorableSidebar.json (along with dated snapshots). Drag and drop StorableSidebar.json into the Local File tab on this page to browse and export Netscape HTML bookmarks for Chrome, Safari, Firefox, or Zen, or run the CLI recover-sidebar and export commands."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Arc Forever upload my bookmarks or tokens to any server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Arc Forever is 100% zero-server. Local file parsing and HTML/Markdown exports run entirely inside your browser. If you connect your own private GitHub repository for sync, your Fine-grained PAT is stored only in browser localStorage and requests go directly to api.github.com."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -113,6 +184,55 @@
       <div id="content-area"></div>
     </section>
   </main>
+
+  <footer class="seo-footer" aria-label="About Arc Forever and Frequently Asked Questions">
+    <section class="seo-card">
+      <div class="seo-intro">
+        <div>
+          <h2>About Arc Forever — Offline Arc Browser Toolkit &amp; Spaces Portal</h2>
+          <p>
+            <strong>Arc Forever</strong> helps you keep Arc Browser working offline after The Browser Company's December 22, 2026 shutdown.
+            Use this static web portal to inspect, search, edit, and export Spaces, folders, and pinned tabs from
+            <code>StorableSidebar.json</code> into Netscape HTML bookmarks (for Chrome, Safari, Firefox, or Zen) or Markdown —
+            or connect your own private GitHub repository for zero-server cross-device sync.
+          </p>
+        </div>
+        <nav class="seo-links" aria-label="Project links">
+          <a href="https://github.com/vegetablechicken233/arc-forever" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+          <a href="https://github.com/vegetablechicken233/arc-forever/blob/main/README.zh-CN.md" target="_blank" rel="noopener noreferrer">简体中文文档</a>
+          <a href="./llms.txt">llms.txt (For AI Agents)</a>
+        </nav>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>Can I keep using Arc Browser after December 22, 2026?</summary>
+          <p>
+            Yes. On Apple Silicon Macs, the open-source <code>bin/arc-forever</code> CLI dynamically patches a standalone copy at
+            <code>/Applications/Arc-Offline.app</code> (leaving <code>/Applications/Arc.app</code> untouched) to force offline session validity,
+            disable forced sign-out and farewell banners, and neutralize vendor backend domains. On Intel Macs or Windows, you can apply
+            generated firewall rules or export your Spaces losslessly.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>How do I export Arc Spaces and Pinned Tabs if I already uninstalled Arc?</summary>
+          <p>
+            Uninstalling Arc on macOS keeps <code>~/Library/Application Support/Arc/StorableSidebar.json</code> and dated backup snapshots intact.
+            Switch to the <strong>本地文件 (Local File)</strong> tab above and drop that file directly into your browser to export standard Netscape HTML
+            bookmarks or Markdown, or use <code>./bin/arc-forever recover-sidebar</code> to restore a snapshot.
+          </p>
+        </details>
+        <details class="faq-item">
+          <summary>Does Arc Forever upload my bookmarks or tokens to any server?</summary>
+          <p>
+            No. This portal is a zero-build static site hosted on GitHub Pages with no backend server. Local sidebar parsing runs 100% client-side,
+            and private GitHub sync stores your single-repo Fine-grained PAT strictly in browser <code>localStorage</code> while talking directly to
+            <code>api.github.com</code>.
+          </p>
+        </details>
+      </div>
+    </section>
+  </footer>
 
   <script type="module" src="./app.js"></script>
 </body>

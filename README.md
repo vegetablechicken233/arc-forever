@@ -170,9 +170,32 @@ Only syncs the 4 lightweight JSON state files (`StorableSidebar.json`, `Storable
 
 ---
 
-## Security & FAQ
+## FAQ & Security
 
-- **Never sync to a public repo**: `StorableAuthState.json` and `StorableSidebar.json` contain your local session and personal bookmarks; always use a **Private** repository.
+### Can I keep using Arc Browser after the December 22, 2026 shutdown?
+
+Yes. On Apple Silicon Macs, `./bin/arc-forever patch` builds a standalone offline copy at `/Applications/Arc-Offline.app` (without touching `/Applications/Arc.app`). It dynamically removes forced sign-out, the farewell banner, menu-bar sign-out, and vendor backend calls while preserving your local Spaces, profiles, and extensions. On Intel Macs or Windows, you can freeze your install with generated firewall rules (`./bin/arc-forever rules`) or export your Spaces losslessly.
+
+### What if Arc already signed me out or I uninstalled `Arc.app`?
+
+Uninstalling Arc on macOS does not delete `~/Library/Application Support/Arc/`. Your sidebar (`StorableSidebar.json`) and dated snapshots (`StorableSidebar.*.json`) remain on disk. Run `./bin/arc-forever recover-sidebar --list` to find and restore the latest intact snapshot, run `./bin/arc-forever init-offline-auth --lock` to create a valid local offline session, and patch either the archived official `Arc-1.178.2-93916.zip` package or a `1.176`–`1.178` copy from Time Machine.
+
+### How do I export Arc Spaces and pinned tabs from `StorableSidebar.json` to Chrome / Safari / Zen?
+
+Either drag and drop `~/Library/Application Support/Arc/StorableSidebar.json` directly into the [online Web Portal](https://vegetablechicken233.github.io/arc-forever/) (100% local in your browser) and click **Export HTML Bookmarks**, or run:
+
+```bash
+./bin/arc-forever export --format netscape -o arc-bookmarks.html
+```
+
+The resulting Netscape HTML bookmark file preserves Space and folder hierarchy and imports directly into Chrome, Safari, Firefox, Brave, and Zen Browser. Markdown and single-Space HTML share exports are also supported.
+
+### Is it safe? Does it send my data or GitHub token anywhere?
+
+Arc Forever uses **zero backend servers** and **zero third-party Python dependencies**:
+- Local CLI commands and browser-based `StorableSidebar.json` exports never touch the network.
+- Cross-device sync talks directly to your own **Private** GitHub repository (syncing only the 4 `Storable*.json` state files, never Chromium `User Data`). Never sync to a public repository, since `StorableAuthState.json` and `StorableSidebar.json` contain your local session and personal bookmarks.
+- In the GitHub Pages Web Portal, your single-repo Fine-grained PAT is stored strictly in browser `localStorage` and sent only to `api.github.com`.
 - **How to revert completely**: delete `/Applications/Arc-Offline.app` (your original `/Applications/Arc.app` is never modified). Backups live in `~/.config/arc-forever/backups/`. Unlock auth with `./bin/arc-forever lock-auth --unlock`.
 - **What if two Macs edit simultaneously**: `sync push` never force-pushes over remote changes; it saves local commits to `conflict/<hostname>-<timestamp>` and keeps a local snapshot.
 

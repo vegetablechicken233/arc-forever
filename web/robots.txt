@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+
+# Per MITNC-1.0 license (Section 2: No Claude Exclusion)
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+Sitemap: https://vegetablechicken233.github.io/arc-forever/sitemap.xml

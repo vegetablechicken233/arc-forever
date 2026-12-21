@@ -1,6 +1,10 @@
+import json
+import re
 import shutil
+import struct
 import subprocess
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from sync import sidebar_parser
@@ -23,6 +27,57 @@ class TestWebAndForAI(unittest.TestCase):
             self.assertIn(mode, html)
         self.assertNotIn('data-mode="server"', html)
         self.assertNotIn('id="panel-server"', html)
+
+    def test_web_seo_and_social_assets(self):
+        canonical_url = "https://vegetablechicken233.github.io/arc-forever/"
+        og_image_url = "https://vegetablechicken233.github.io/arc-forever/og-image.png"
+
+        # robots.txt
+        robots_path = WEB_DIR / "robots.txt"
+        self.assertTrue(robots_path.is_file(), "Missing web/robots.txt")
+        robots = robots_path.read_text(encoding="utf-8")
+        self.assertIn("Sitemap: https://vegetablechicken233.github.io/arc-forever/sitemap.xml", robots)
+        for bot in ("ClaudeBot", "Claude-Web", "Claude-User", "Claude-SearchBot", "anthropic-ai"):
+            self.assertIn(f"User-agent: {bot}", robots)
+
+        # sitemap.xml
+        sitemap_path = WEB_DIR / "sitemap.xml"
+        self.assertTrue(sitemap_path.is_file(), "Missing web/sitemap.xml")
+        root = ET.fromstring(sitemap_path.read_text(encoding="utf-8"))
+        ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        locs = [el.text for el in root.findall("sm:url/sm:loc", ns)]
+        self.assertIn(canonical_url, locs)
+        self.assertIn(f"{canonical_url}llms.txt", locs)
+
+        # index.html meta, canonical, OG, Twitter, and JSON-LD
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f'<link rel="canonical" href="{canonical_url}">', html)
+        self.assertIn(f'property="og:image" content="{og_image_url}"', html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn(f'name="twitter:image" content="{og_image_url}"', html)
+
+        ld_match = re.search(
+            r'<script\s+type="application/ld\+json"\s*>(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(ld_match, "Missing JSON-LD script block in web/index.html")
+        ld_data = json.loads(ld_match.group(1))
+        graph = ld_data.get("@graph", [ld_data])
+        types = {node.get("@type") for node in graph if isinstance(node, dict)}
+        self.assertIn("SoftwareApplication", types)
+        self.assertIn("FAQPage", types)
+        faq_node = next(node for node in graph if node.get("@type") == "FAQPage")
+        self.assertGreaterEqual(len(faq_node.get("mainEntity", [])), 3)
+
+        # og-image.png header, dimensions (1200x630), and size (<150 KB)
+        og_path = WEB_DIR / "og-image.png"
+        self.assertTrue(og_path.is_file(), "Missing web/og-image.png")
+        og_bytes = og_path.read_bytes()
+        self.assertTrue(og_bytes.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid PNG signature")
+        width, height = struct.unpack(">II", og_bytes[16:24])
+        self.assertEqual((width, height), (1200, 630))
+        self.assertLess(len(og_bytes), 150 * 1024, "og-image.png should be under 150 KB")
 
     def test_for_ai_templates_and_llms_sync(self):
         for name in ("SKILL.md", "PROMPT.md", "llms.txt"):

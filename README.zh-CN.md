@@ -165,11 +165,35 @@ flowchart LR
 
 ---
 
-## 安全与常见问题
+## 常见问题与安全说明（FAQ）
 
-- **绝勿使用公开仓库同步**：`StorableAuthState.json` 与 `StorableSidebar.json` 含本地会话与个人书签，务必只推送到 **Private** 仓库。
-- **如何彻底还原**：直接删除 `/Applications/Arc-Offline.app` 即可，原版 `/Applications/Arc.app` 从未被修改；全部状态备份位于 `~/.config/arc-forever/backups/`；需要解锁登录态时运行 `./bin/arc-forever lock-auth --unlock`。
-- **多台电脑同时修改怎么办**：`sync push` 检测到远端分叉时绝不强推覆盖，而是自动把本地提交保留到 `conflict/<hostname>-<timestamp>` 分支并做本地快照备份。
+### Arc 浏览器 2026 年 12 月 22 日停服后还能继续用吗？
+
+可以。在 Apple Silicon Mac 上，执行 `./bin/arc-forever patch` 会在 `/Applications/Arc-Offline.app` 构建一份独立的离线版副本（全程不动原版 `/Applications/Arc.app`），动态关闭强制登出、停服横幅、菜单栏登出项以及官方后端域名请求，原有的 Spaces、配置与扩展都会完整保留。Intel Mac 或 Windows 用户可以通过 `./bin/arc-forever rules` 生成防火墙规则冻结现有安装，或无损导出全部 Spaces 书签。
+
+### 已经被强制登出或卸载了 Arc，怎么抢救 Spaces 和固定标签？
+
+macOS 卸载应用不会删除 `~/Library/Application Support/Arc/` 目录，里面的 `StorableSidebar.json` 以及按日期保留的自动快照（`StorableSidebar.*.json`）通常仍在磁盘上。依次执行 `./bin/arc-forever recover-sidebar --list` 恢复最新完整快照、`./bin/arc-forever init-offline-auth --lock` 生成本地离线登录态，再用存档的官方 `Arc-1.178.2-93916.zip`（或 Time Machine 中的 `1.176`–`1.178` 版本）执行 `patch` 即可恢复使用。
+
+### 怎么把 `StorableSidebar.json` 导出成 Chrome / Safari / Zen 通用书签？
+
+打开 [在线静态门户](https://vegetablechicken233.github.io/arc-forever/) 切换到「本地文件」，直接把 `~/Library/Application Support/Arc/StorableSidebar.json` 拖进浏览器（纯本地解析，不上传）点击「导出 HTML 书签」，或在终端运行：
+
+```bash
+./bin/arc-forever export --format netscape -o arc-bookmarks.html
+```
+
+导出的 Netscape HTML 书签完整保留 Spaces 与文件夹层级，可直接导入 Chrome、Safari、Firefox、Brave 或 Zen 浏览器；同时也支持导出 Markdown 与单 Space 分享页。
+
+### 为什么不直接把 `Arc.app` 传到仓库？同步数据安全吗？
+
+`Arc.app` 是约 890 MB 的官方闭源专有二进制，本仓库仅托管纯 Python 标准库开源脚本与零构建静态前端，不重新分发任何官方安装包（建议在官方 CDN 下线前自行备份 `Arc-1.178.2-93916.zip`）。
+
+关于数据安全与可逆性：
+- **零服务器架构**：本地解析、导出不联网；跨设备同步直连你自己的 **Private** GitHub 私有仓库（仅同步 4 个 `Storable*.json`，绝不同步 Chromium `User Data`）。**绝勿使用公开仓库同步**，因为侧边栏与登录态包含个人书签和本地会话。
+- **凭据只留本机**：Web 门户里填入的单仓库 Fine-grained PAT 仅保存在浏览器 `localStorage`，请求直连 `api.github.com`。
+- **彻底还原方式**：直接删除 `/Applications/Arc-Offline.app` 即可，原版 `/Applications/Arc.app` 从未被修改；全部状态备份位于 `~/.config/arc-forever/backups/`；需要解锁登录态时运行 `./bin/arc-forever lock-auth --unlock`。
+- **多台电脑同时修改冲突**：`sync push` 检测到远端分叉时绝不强推覆盖，而是自动把本地提交保留到 `conflict/<hostname>-<timestamp>` 分支并做本地快照备份。
 
 ## 许可证
 
