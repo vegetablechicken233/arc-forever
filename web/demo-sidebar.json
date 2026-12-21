@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "sidebarSyncState": {},
+  "firebaseSyncState": {},
+  "sidebar": {
+    "containers": [
+      {
+        "global": {}
+      },
+      {
+        "topAppsContainerIDs": [
+          { "default": true },
+          "CONT-TOP-APPS"
+        ],
+        "spaces": [
+          "SPACE-DEV",
+          {
+            "id": "SPACE-DEV",
+            "title": "Engineering",
+            "profile": { "default": true },
+            "customInfo": {
+              "iconType": { "emoji_v2": "⚡" }
+            },
+            "containerIDs": [
+              "pinned",
+              "CONT-DEV-PINNED",
+              "unpinned",
+              "CONT-DEV-UNPINNED"
+            ],
+            "newContainerIDs": [
+              { "pinned": {} },
+              "CONT-DEV-PINNED",
+              { "unpinned": {} },
+              "CONT-DEV-UNPINNED"
+            ]
+          },
+          "SPACE-READ",
+          {
+            "id": "SPACE-READ",
+            "title": "Reading & Research",
+            "profile": { "default": true },
+            "customInfo": {
+              "iconType": { "emoji_v2": "📚" }
+            },
+            "containerIDs": [
+              "pinned",
+              "CONT-READ-PINNED",
+              "unpinned",
+              "CONT-READ-UNPINNED"
+            ],
+            "newContainerIDs": [
+              { "pinned": {} },
+              "CONT-READ-PINNED",
+              { "unpinned": {} },
+              "CONT-READ-UNPINNED"
+            ]
+          }
+        ],
+        "items": [
+          "CONT-TOP-APPS",
+          {
+            "id": "CONT-TOP-APPS",
+            "childrenIds": ["TOP-1", "TOP-2", "TOP-3"],
+            "data": { "itemContainer": { "containerType": { "topApps": {} } } }
+          },
+          "TOP-1",
+          {
+            "id": "TOP-1",
+            "parentID": "CONT-TOP-APPS",
+            "childrenIds": [],
+            "createdAt": 780000000.0,
+            "title": "GitHub",
+            "data": { "tab": { "savedTitle": "GitHub", "savedURL": "https://github.com" } }
+          },
+          "TOP-2",
+          {
+            "id": "TOP-2",
+            "parentID": "CONT-TOP-APPS",
+            "childrenIds": [],
+            "createdAt": 780000100.0,
+            "title": "MDN Web Docs",
+            "data": { "tab": { "savedTitle": "MDN Web Docs", "savedURL": "https://developer.mozilla.org" } }
+          },
+          "TOP-3",
+          {
+            "id": "TOP-3",
+            "parentID": "CONT-TOP-APPS",
+            "childrenIds": [],
+            "createdAt": 780000200.0,
+            "title": "Hacker News",
+            "data": { "tab": { "savedTitle": "Hacker News", "savedURL": "https://news.ycombinator.com" } }
+          },
+          "CONT-DEV-PINNED",
+          {
+            "id": "CONT-DEV-PINNED",
+            "childrenIds": ["FOLDER-DOCS", "TAB-PYTHON", "SPLIT-CLOUD"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SPACE-DEV" } } } }
+          },
+          "CONT-DEV-UNPINNED",
+          {
+            "id": "CONT-DEV-UNPINNED",
+            "childrenIds": ["TAB-TODAY-1"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SPACE-DEV" } } } }
+          },
+          "FOLDER-DOCS",
+          {
+            "id": "FOLDER-DOCS",
+            "parentID": "CONT-DEV-PINNED",
+            "childrenIds": ["TAB-SQLITE", "FOLDER-NESTED"],
+            "createdAt": 780100000.0,
+            "title": "Core References",
+            "data": { "list": { "customInfo": { "iconType": { "emoji_v2": "🗂️" } } } }
+          },
+          "TAB-SQLITE",
+          {
+            "id": "TAB-SQLITE",
+            "parentID": "FOLDER-DOCS",
+            "childrenIds": [],
+            "createdAt": 780100010.0,
+            "title": "SQLite Documentation",
+            "data": { "tab": { "savedTitle": "SQLite Documentation", "savedURL": "https://www.sqlite.org/docs.html" } }
+          },
+          "FOLDER-NESTED",
+          {
+            "id": "FOLDER-NESTED",
+            "parentID": "FOLDER-DOCS",
+            "childrenIds": ["TAB-RFC2606"],
+            "createdAt": 780100020.0,
+            "title": "Standards",
+            "data": { "list": {} }
+          },
+          "TAB-RFC2606",
+          {
+            "id": "TAB-RFC2606",
+            "parentID": "FOLDER-NESTED",
+            "childrenIds": [],
+            "createdAt": 780100030.0,
+            "title": "RFC 2606 — Reserved Top Level DNS Names",
+            "data": { "tab": { "savedTitle": "RFC 2606", "savedURL": "https://datatracker.ietf.org/doc/html/rfc2606" } }
+          },
+          "TAB-PYTHON",
+          {
+            "id": "TAB-PYTHON",
+            "parentID": "CONT-DEV-PINNED",
+            "childrenIds": [],
+            "createdAt": 780100040.0,
+            "title": "Python 3 Standard Library",
+            "data": { "tab": { "savedTitle": "Python 3 Standard Library", "savedURL": "https://docs.python.org/3/library/" } }
+          },
+          "SPLIT-CLOUD",
+          {
+            "id": "SPLIT-CLOUD",
+            "parentID": "CONT-DEV-PINNED",
+            "childrenIds": ["TAB-CLOUDRUN", "TAB-WORKERS"],
+            "createdAt": 780100050.0,
+            "title": "Deploy Docs Split",
+            "data": { "splitView": { "layoutOrientation": "horizontal" } }
+          },
+          "TAB-CLOUDRUN",
+          {
+            "id": "TAB-CLOUDRUN",
+            "parentID": "SPLIT-CLOUD",
+            "childrenIds": [],
+            "createdAt": 780100060.0,
+            "title": "Google Cloud Run Docs",
+            "data": { "tab": { "savedTitle": "Cloud Run Documentation", "savedURL": "https://cloud.google.com/run/docs" } }
+          },
+          "TAB-WORKERS",
+          {
+            "id": "TAB-WORKERS",
+            "parentID": "SPLIT-CLOUD",
+            "childrenIds": [],
+            "createdAt": 780100070.0,
+            "title": "Cloudflare Workers Docs",
+            "data": { "tab": { "savedTitle": "Cloudflare Workers Docs", "savedURL": "https://developers.cloudflare.com/workers/" } }
+          },
+          "TAB-TODAY-1",
+          {
+            "id": "TAB-TODAY-1",
+            "parentID": "CONT-DEV-UNPINNED",
+            "childrenIds": [],
+            "createdAt": 780200000.0,
+            "title": "Example Release Notes",
+            "data": { "tab": { "savedTitle": "Example Release Notes", "savedURL": "https://example.com/releases" } }
+          },
+          "CONT-READ-PINNED",
+          {
+            "id": "CONT-READ-PINNED",
+            "childrenIds": ["TAB-LOCALFIRST", "EASEL-NOTES"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SPACE-READ" } } } }
+          },
+          "CONT-READ-UNPINNED",
+          {
+            "id": "CONT-READ-UNPINNED",
+            "childrenIds": [],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SPACE-READ" } } } }
+          },
+          "TAB-LOCALFIRST",
+          {
+            "id": "TAB-LOCALFIRST",
+            "parentID": "CONT-READ-PINNED",
+            "childrenIds": [],
+            "createdAt": 780300000.0,
+            "title": "Local-First Software Essay",
+            "data": { "tab": { "savedTitle": "Local-First Software", "savedURL": "https://www.inkandswitch.com/local-first/" } }
+          },
+          "EASEL-NOTES",
+          {
+            "id": "EASEL-NOTES",
+            "parentID": "CONT-READ-PINNED",
+            "childrenIds": [],
+            "createdAt": 780300100.0,
+            "title": "Architecture Sketch",
+            "data": { "easel": { "easelID": "demo-easel-001", "title": "Architecture Sketch" } }
+          }
+        ]
+      }
+    ]
+  }
+}

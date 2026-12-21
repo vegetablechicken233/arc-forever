@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Unified CLI entrypoint for arc-forever.
+
+Subcommands:
+  inspect            Read-only dynamic arm64 Mach-O inspection of Arc.app
+  patch              Copy Arc.app -> Arc-Offline.app, apply offline patches & ad-hoc sign
+  lock-auth          Back up & lock StorableAuthState.json with chflags uchg
+  init-offline-auth  Synthesize local StorableAuthState.json when missing or signed out
+  recover-sidebar    Inspect & restore Arc dated sidebar snapshots and backups
+  backup             Cold backup of Storable*.json and Arc preference plists
+  freeze     Non-invasive macOS defaults freeze (Sparkle + Firebase + LaunchDarkly)
+  rules      Generate firewall/routing rules (LuLu, Little Snitch, Clash, hosts, Windows)
+  parse      Parse StorableSidebar.json into normalized JSON
+  export     Export StorableSidebar.json to Netscape HTML / Markdown / Space HTML / JSON
+  sync       Cross-device sync via Private GitHub Repo (init / pull / push / launchagent)
+  launch     Pre-launch pull + auth restore -> run Arc-Offline.app -> post-quit push
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+USAGE = """Usage: arc-forever <command> [args...]
+
+Commands:
+  inspect [Arc.app]          Dynamic read-only analysis of arm64 Mach-O patch targets
+  patch [options]            Build patched /Applications/Arc-Offline.app (fail-closed)
+  lock-auth [--unlock]       Back up & lock StorableAuthState.json (chflags uchg)
+  init-offline-auth [opts]   Synthesize local offline StorableAuthState.json (post-shutdown rescue)
+  recover-sidebar [opts]     List & restore dated StorableSidebar.*.json and backup snapshots
+  backup [options]           Cold backup of Storable*.json + Arc preference plists
+  freeze [--dry-run]         Disable Sparkle/Firebase sync via macOS defaults
+  rules [--output dir]       Generate LuLu, Little Snitch, Clash, hosts & Windows firewall rules
+  parse [file]               Parse StorableSidebar.json to normalized JSON
+  export [file] [options]    Export bookmarks (netscape | markdown | space-html | json)
+  sync <subcmd> [options]    Sync state files via a Private GitHub Repo (init / pull / push / launchagent)
+  launch [options]           Pull + restore auth -> launch Arc-Offline.app -> push on quit
+
+Run `arc-forever <command> --help` for command-specific options.
+"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(USAGE.strip())
+        return 0
+
+    cmd, rest = args[0], args[1:]
+
+    if cmd in ("inspect", "patch", "lock-auth"):
+        from patcher.arc_patch import main as patch_main
+        return patch_main([cmd, *rest])
+
+    if cmd in ("init-offline-auth", "recover-sidebar"):
+        from sync.rescue import main as rescue_main
+        return rescue_main([cmd, *rest])
+
+    if cmd == "backup":
+        from patcher.freeze_rules import main as freeze_main
+        return freeze_main(["backup", *rest])
+
+    if cmd in ("freeze", "freeze-defaults"):
+        from patcher.freeze_rules import main as freeze_main
+        return freeze_main(["freeze-defaults", *rest])
+
+    if cmd == "rules":
+        from patcher.freeze_rules import main as freeze_main
+        return freeze_main(["rules", *rest])
+
+    if cmd in ("parse", "export"):
+        from sync.sidebar_parser import main as parser_main
+        return parser_main([cmd, *rest])
+
+    if cmd == "sync":
+        from sync.arc_sync import main as sync_main
+        return sync_main(rest)
+
+    if cmd == "launch":
+        from sync.arc_sync import main as sync_main
+        return sync_main(["launch", *rest])
+
+    print(f"Unknown command: {cmd}\n", file=sys.stderr)
+    print(USAGE.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

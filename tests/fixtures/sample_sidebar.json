@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "sidebarSyncState": {},
+  "firebaseSyncState": {},
+  "sidebar": {
+    "containers": [
+      {
+        "global": {}
+      },
+      {
+        "topAppsContainerIDs": [
+          { "default": true },
+          "CONT-TOP"
+        ],
+        "spaces": [
+          "SP-1",
+          {
+            "id": "SP-1",
+            "title": "Work",
+            "profile": { "default": true },
+            "customInfo": { "iconType": { "emoji_v2": "💻" } },
+            "containerIDs": ["pinned", "CONT-SP1-PIN", "unpinned", "CONT-SP1-UNPIN"]
+          },
+          "SP-2",
+          {
+            "id": "SP-2",
+            "title": "Personal",
+            "profile": { "custom": { "_0": { "directoryBasename": "Profile 1" } } },
+            "customInfo": { "iconType": { "icon": "star" } },
+            "newContainerIDs": [{ "pinned": {} }, "CONT-SP2-PIN", { "unpinned": {} }, "CONT-SP2-UNPIN"]
+          }
+        ],
+        "items": [
+          "CONT-TOP",
+          {
+            "id": "CONT-TOP",
+            "childrenIds": ["TOP-A"],
+            "data": { "itemContainer": { "containerType": { "topApps": {} } } }
+          },
+          "TOP-A",
+          {
+            "id": "TOP-A",
+            "parentID": "CONT-TOP",
+            "childrenIds": [],
+            "createdAt": 770000000.0,
+            "title": "Example Mail",
+            "data": { "tab": { "savedTitle": "Example Mail", "savedURL": "https://mail.example.com" } }
+          },
+          "CONT-SP1-PIN",
+          {
+            "id": "CONT-SP1-PIN",
+            "childrenIds": ["F-ROOT", "T-DIRECT", "SV-1"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SP-1" } } } }
+          },
+          "CONT-SP1-UNPIN",
+          {
+            "id": "CONT-SP1-UNPIN",
+            "childrenIds": ["T-TODAY"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SP-1" } } } }
+          },
+          "F-ROOT",
+          {
+            "id": "F-ROOT",
+            "parentID": "CONT-SP1-PIN",
+            "childrenIds": ["F-NESTED", "T-IN-ROOT"],
+            "createdAt": 770001000.0,
+            "title": "Docs",
+            "data": { "list": { "customInfo": { "iconType": { "emoji": "📁" } } } }
+          },
+          "F-NESTED",
+          {
+            "id": "F-NESTED",
+            "parentID": "F-ROOT",
+            "childrenIds": ["T-DEEP"],
+            "createdAt": 770001100.0,
+            "title": "RFCs",
+            "data": { "list": {} }
+          },
+          "T-DEEP",
+          {
+            "id": "T-DEEP",
+            "parentID": "F-NESTED",
+            "childrenIds": [],
+            "createdAt": 770001200.0,
+            "title": "RFC 2606",
+            "data": { "tab": { "savedTitle": "RFC 2606", "savedURL": "https://example.org/rfc2606" } }
+          },
+          "T-IN-ROOT",
+          {
+            "id": "T-IN-ROOT",
+            "parentID": "F-ROOT",
+            "childrenIds": [],
+            "createdAt": 770001300.0,
+            "title": null,
+            "data": { "tab": { "savedTitle": "Python Docs", "savedURL": "https://docs.python.org/3/" } }
+          },
+          "T-DIRECT",
+          {
+            "id": "T-DIRECT",
+            "parentID": "CONT-SP1-PIN",
+            "childrenIds": [],
+            "createdAt": 770001400.0,
+            "title": "SQLite",
+            "data": { "tab": { "savedTitle": "SQLite", "savedURL": "https://sqlite.org/" } }
+          },
+          "SV-1",
+          {
+            "id": "SV-1",
+            "parentID": "CONT-SP1-PIN",
+            "childrenIds": ["T-SV-L", "T-SV-R"],
+            "createdAt": 770001500.0,
+            "title": "Compare",
+            "data": { "splitView": { "layoutOrientation": "horizontal" } }
+          },
+          "T-SV-L",
+          {
+            "id": "T-SV-L",
+            "parentID": "SV-1",
+            "childrenIds": [],
+            "createdAt": 770001510.0,
+            "title": "Left Tab",
+            "data": { "tab": { "savedTitle": "Left Tab", "savedURL": "https://left.example.com" } }
+          },
+          "T-SV-R",
+          {
+            "id": "T-SV-R",
+            "parentID": "SV-1",
+            "childrenIds": [],
+            "createdAt": 770001520.0,
+            "title": "Right Tab",
+            "data": { "tab": { "savedTitle": "Right Tab", "savedURL": "https://right.example.com" } }
+          },
+          "T-TODAY",
+          {
+            "id": "T-TODAY",
+            "parentID": "CONT-SP1-UNPIN",
+            "childrenIds": [],
+            "createdAt": 770002000.0,
+            "title": "Daily Scratchpad",
+            "data": { "tab": { "savedTitle": "Daily Scratchpad", "savedURL": "https://scratch.example.com" } }
+          },
+          "CONT-SP2-PIN",
+          {
+            "id": "CONT-SP2-PIN",
+            "childrenIds": ["E-1"],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SP-2" } } } }
+          },
+          "CONT-SP2-UNPIN",
+          {
+            "id": "CONT-SP2-UNPIN",
+            "childrenIds": [],
+            "data": { "itemContainer": { "containerType": { "spaceItems": { "_0": "SP-2" } } } }
+          },
+          "E-1",
+          {
+            "id": "E-1",
+            "parentID": "CONT-SP2-PIN",
+            "childrenIds": [],
+            "createdAt": 770003000.0,
+            "title": "Trip Board",
+            "data": { "easel": { "easelID": "synthetic-easel-123", "title": "Trip Board" } }
+          }
+        ]
+      }
+    ]
+  }
+}
