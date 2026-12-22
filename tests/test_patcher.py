@@ -1,10 +1,13 @@
+import io
 import json
+import plistlib
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from patcher import arc_patch, freeze_rules
+from patcher import arc_patch, freeze_rules, process_guard
 
 
 def _encode_adrp(pc: int, target_va: int, rd: int = 8) -> int:
@@ -378,6 +381,168 @@ class TestPatcher(unittest.TestCase):
         args2 = parser.parse_args(["patch", "--source", "/Applications/Arc.app", "--dest", "/tmp/Arc-Offline.app"])
         self.assertEqual(args2.source_opt, "/Applications/Arc.app")
         self.assertEqual(args2.dest, "/tmp/Arc-Offline.app")
+
+    def test_process_guard_degrades_gracefully_without_pgrep(self):
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(process_guard.find_running_arc_pids(), [])
+            self.assertEqual(process_guard.find_running_app_pids(Path("/Applications/Arc-Offline.app")), [])
+
+    def test_process_guard_lock_auth_and_freeze_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            supp = root / "Arc"
+            bk = root / "backups"
+            supp.mkdir()
+            auth_file = supp / "StorableAuthState.json"
+            auth_file.write_text('{"version": 1, "session": {"user": {"id": "u1"}}}\n', encoding="utf-8")
+
+            with mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[7777]):
+                # lock-auth (lock and unlock) refused while Arc is running
+                with self.assertRaises(arc_patch.PatchError):
+                    arc_patch.lock_auth_state(support_dir=supp, backup_root=bk, unlock=False)
+                with self.assertRaises(arc_patch.PatchError):
+                    arc_patch.lock_auth_state(support_dir=supp, backup_root=bk, unlock=True)
+                self.assertFalse((bk / "StorableAuthState.guard.json").exists())
+
+                # Allowed with allow_running=True
+                with mock.patch("subprocess.run") as m_chflags:
+                    res = arc_patch.lock_auth_state(
+                        support_dir=supp, backup_root=bk, unlock=False, allow_running=True
+                    )
+                    self.assertEqual(res["action"], "locked")
+                    self.assertTrue((bk / "StorableAuthState.guard.json").exists())
+                    m_chflags.assert_called_once()
+
+                # freeze-defaults: dry-run unaffected; real run blocked unless allow_running=True
+                actions_dry = freeze_rules.freeze_defaults(dry_run=True)
+                self.assertGreaterEqual(len(actions_dry), 4)
+
+                with mock.patch("subprocess.run") as m_defaults:
+                    with self.assertRaises(freeze_rules.FreezeError):
+                        freeze_rules.freeze_defaults(dry_run=False)
+                    m_defaults.assert_not_called()
+
+                    buf_err = io.StringIO()
+                    with mock.patch("sys.stderr", buf_err):
+                        rc = freeze_rules.main(["freeze-defaults"])
+                    self.assertEqual(rc, 2)
+                    self.assertIn("--allow-running", buf_err.getvalue())
+
+                    actions_ok = freeze_rules.freeze_defaults(dry_run=False, allow_running=True)
+                    self.assertGreaterEqual(len(actions_ok), 4)
+                    self.assertGreaterEqual(m_defaults.call_count, 4)
+
+    def test_process_guard_patch_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            supp = root / "Arc"
+            bk = root / "backups"
+            supp.mkdir()
+            src_app = root / "Arc.app"
+            dest_app = root / "Arc-Offline.app"
+            bin_path = src_app / "Contents" / "MacOS" / "Arc"
+            bin_path.parent.mkdir(parents=True)
+            bin_path.write_bytes(build_synthetic_macho_arm64())
+            with open(src_app / "Contents" / "Info.plist", "wb") as f:
+                plistlib.dump({"CFBundleShortVersionString": "1.178.2", "CFBundleVersion": "93916"}, f)
+
+            # Case 1: Original Arc.app is running, destination Arc-Offline.app is NOT running -> plain patch succeeds
+            with (
+                mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[7777]),
+                mock.patch("patcher.process_guard.find_running_app_pids", return_value=[]),
+                mock.patch("patcher.arc_patch.adhoc_resign_app"),
+            ):
+                rep, _bk_dir = arc_patch.patch_app_bundle(
+                    source_app=src_app,
+                    dest_app=dest_app,
+                    support_dir=supp,
+                    backup_root=bk,
+                    skip_backup=True,
+                )
+                self.assertTrue(dest_app.exists())
+                self.assertEqual(rep.app_version, "1.178.2 (93916)")
+
+            # Case 2: Destination app itself IS running -> patch_app_bundle refuses
+            with (
+                mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[8888]),
+                mock.patch("patcher.process_guard.find_running_app_pids", return_value=[8888]),
+            ):
+                with self.assertRaises(arc_patch.PatchError) as ctx_dest:
+                    arc_patch.patch_app_bundle(
+                        source_app=src_app,
+                        dest_app=dest_app,
+                        support_dir=supp,
+                        backup_root=bk,
+                        force=True,
+                        skip_backup=True,
+                    )
+                self.assertIn("--allow-running", str(ctx_dest.exception))
+
+            # Case 3: CLI `patch --init-auth-if-missing` or `--lock-auth` refused while Arc is running (dry-run ok)
+            dest_app2 = root / "Arc-Offline-2.app"
+            with mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[7777]):
+                buf_err = io.StringIO()
+                with mock.patch("sys.stderr", buf_err):
+                    rc_init = arc_patch.main(
+                        [
+                            "patch",
+                            str(src_app),
+                            "--output",
+                            str(dest_app2),
+                            "--support-dir",
+                            str(supp),
+                            "--backup-dir",
+                            str(bk),
+                            "--skip-backup",
+                            "--init-auth-if-missing",
+                        ]
+                    )
+                self.assertEqual(rc_init, 2)
+                self.assertIn("--allow-running", buf_err.getvalue())
+                self.assertFalse(dest_app2.exists())
+                self.assertFalse((supp / "StorableAuthState.json").exists())
+
+                buf_err2 = io.StringIO()
+                with mock.patch("sys.stderr", buf_err2):
+                    rc_lock = arc_patch.main(
+                        [
+                            "patch",
+                            str(src_app),
+                            "--output",
+                            str(dest_app2),
+                            "--support-dir",
+                            str(supp),
+                            "--backup-dir",
+                            str(bk),
+                            "--skip-backup",
+                            "--lock-auth",
+                        ]
+                    )
+                self.assertEqual(rc_lock, 2)
+                self.assertFalse(dest_app2.exists())
+
+                # dry-run with --init-auth-if-missing and --lock-auth still succeeds
+                buf_out = io.StringIO()
+                with mock.patch("sys.stdout", buf_out):
+                    rc_dry = arc_patch.main(
+                        [
+                            "patch",
+                            str(src_app),
+                            "--output",
+                            str(dest_app2),
+                            "--support-dir",
+                            str(supp),
+                            "--backup-dir",
+                            str(bk),
+                            "--dry-run",
+                            "--init-auth-if-missing",
+                            "--lock-auth",
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc_dry, 0)
+                parsed_dry = json.loads(buf_out.getvalue())
+                self.assertTrue(parsed_dry["would_lock_auth"])
 
 
 if __name__ == "__main__":

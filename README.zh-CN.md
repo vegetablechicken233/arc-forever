@@ -134,7 +134,7 @@ flowchart LR
 # 1) 先在 GitHub 创建一个私有仓库（必须设为 Private！）
 ./bin/arc-forever sync init --url git@github.com:<your-username>/arc-sync-private.git
 
-# 2) 手动推送 / 拉取（写入前自动本地备份；多端分叉自动保留到 conflict/<host>-<ts> 分支）
+# 2) 手动推送 / 拉取（push 前校验 StorableSidebar.json 完整度；Arc 运行中自动拦截 pull 写入）
 ./bin/arc-forever sync push
 ./bin/arc-forever sync pull
 
@@ -148,7 +148,7 @@ flowchart LR
 **Web 书签门户（`web/`）**：直接访问 https://vegetablechicken233.github.io/arc-forever/（或 Fork 后在仓库 Settings → Pages 开启 GitHub Actions 部署），支持三种纯静态模式：
 1. **演示模式**：内置匿名样例数据，即开即试；
 2. **本地文件**：直接拖入 `StorableSidebar.json`，纯浏览器本地查看、搜索、增删与导出；
-3. **GitHub 私有仓库**：填入 `<your-username>/arc-sync-private` 与仅授权该单仓库 `Contents: Read and write` 的 Fine-grained PAT（仅存当前浏览器 `localStorage`，直连 `api.github.com`）。
+3. **GitHub 私有仓库**：填入 `<your-username>/arc-sync-private` 与仅授权该单仓库 `Contents: Read and write` 的 Fine-grained PAT（仅存当前浏览器 `localStorage`，直连 `api.github.com`，超过 1 MB 的 `StorableSidebar.json` 自动回退 Git Blobs API 读取）。
 
 ---
 
@@ -193,7 +193,7 @@ macOS 卸载应用不会删除 `~/Library/Application Support/Arc/` 目录，里
 - **零服务器架构**：本地解析、导出不联网；跨设备同步直连你自己的 **Private** GitHub 私有仓库（仅同步 4 个 `Storable*.json`，绝不同步 Chromium `User Data`）。**绝勿使用公开仓库同步**，因为侧边栏与登录态包含个人书签和本地会话。
 - **凭据只留本机**：Web 门户里填入的单仓库 Fine-grained PAT 仅保存在浏览器 `localStorage`，请求直连 `api.github.com`。
 - **彻底还原方式**：直接删除 `/Applications/Arc-Offline.app` 即可，原版 `/Applications/Arc.app` 从未被修改；全部状态备份位于 `~/.config/arc-forever/backups/`；需要解锁登录态时运行 `./bin/arc-forever lock-auth --unlock`。
-- **多台电脑同时修改冲突**：`sync push` 检测到远端分叉时绝不强推覆盖，而是自动把本地提交保留到 `conflict/<hostname>-<timestamp>` 分支并做本地快照备份。
+- **多台电脑同时修改与防覆盖保护**：`sync push` 提交前会自动校验 `StorableSidebar.json` 完整度，默认拒绝推送损坏 JSON 或空侧边栏（空壳可显式加 `--force`），且检测到远端分叉时绝不强推覆盖，而是把本地提交保留到 `conflict/<hostname>-<timestamp>` 分支并做本地快照备份；写入本地状态的命令（`recover-sidebar --restore`、`init-offline-auth`、`lock-auth`、`sync pull`、`freeze`、`launch`）均内置运行中 Arc 进程检测，避免退出浏览器时被旧内存状态静默覆盖（特殊情况可传 `--allow-running`）。
 
 ## 许可证
 

@@ -136,6 +136,174 @@ console.log('NODE_WEB_OK');
         self.assertEqual(res.returncode, 0, f"Node test failed:\nSTDOUT:{res.stdout}\nSTDERR:{res.stderr}")
         self.assertIn("NODE_WEB_OK", res.stdout)
 
+    def test_web_github_large_file_fallback_and_safety(self):
+        if not shutil.which("node"):
+            self.skipTest("node not available")
+
+        app_src = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("a.innerHTML", app_src, "Top Apps rendering must use safe DOM APIs")
+
+        script = f"""
+import assert from 'node:assert/strict';
+import {{ fetchGithubJsonFile, saveGithubJsonFile, utf8ToBase64 }} from 'file://{WEB_DIR / "app.js"}';
+
+const samplePayload = {{ version: 1, title: '测试中文🚀', spaces: [{{ id: 's1', name: '<Arc & Friends>' }}] }};
+const sampleJson = JSON.stringify(samplePayload);
+const sampleB64 = utf8ToBase64(sampleJson);
+const chunkedB64 = sampleB64.slice(0, 10) + '\\n' + sampleB64.slice(10);
+
+function makeRes(status, body) {{
+  return {{
+    ok: status >= 200 && status < 300,
+    status,
+    async json() {{ return body; }},
+  }};
+}}
+
+// Case 1: <1 MB inline base64 via Contents API
+{{
+  const calls = [];
+  const mockFetch = async (url, opts) => {{
+    calls.push({{ url, opts }});
+    assert.equal(url, 'https://api.github.com/repos/owner/priv/contents/StorableSidebar.json?ref=main');
+    return makeRes(200, {{
+      sha: 'sha-inline-001',
+      encoding: 'base64',
+      content: chunkedB64,
+    }});
+  }};
+  const res = await fetchGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'main', path: 'StorableSidebar.json', token: 'pat-1' }},
+    mockFetch
+  );
+  assert.deepEqual(res.raw, samplePayload);
+  assert.equal(res.sha, 'sha-inline-001');
+  assert.equal(res.via, 'contents');
+  assert.equal(calls.length, 1);
+}}
+
+// Case 2: 200 + encoding: "none" / empty content -> fallback to Git Blobs API
+{{
+  const calls = [];
+  const mockFetch = async (url) => {{
+    calls.push(url);
+    if (url.includes('/contents/')) {{
+      return makeRes(200, {{
+        sha: 'sha-blob-002',
+        encoding: 'none',
+        content: '',
+      }});
+    }}
+    if (url === 'https://api.github.com/repos/owner/priv/git/blobs/sha-blob-002') {{
+      return makeRes(200, {{
+        sha: 'sha-blob-002',
+        encoding: 'base64',
+        content: chunkedB64,
+      }});
+    }}
+    throw new Error('Unexpected URL: ' + url);
+  }};
+  const res = await fetchGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'main', path: 'StorableSidebar.json', token: 'pat-2' }},
+    mockFetch
+  );
+  assert.deepEqual(res.raw, samplePayload);
+  assert.equal(res.sha, 'sha-blob-002');
+  assert.equal(res.via, 'blob');
+  assert.equal(calls.length, 2);
+}}
+
+// Case 3a: 403 too_large for root file -> list root contents -> Git Blobs API
+{{
+  const calls = [];
+  const mockFetch = async (url) => {{
+    calls.push(url);
+    if (url === 'https://api.github.com/repos/owner/priv/contents/StorableSidebar.json?ref=main') {{
+      return makeRes(403, {{
+        message: 'This API returns blobs up to 1 MB in size.',
+        errors: [{{ resource: 'Blob', field: 'data', code: 'too_large' }}],
+      }});
+    }}
+    if (url === 'https://api.github.com/repos/owner/priv/contents?ref=main') {{
+      return makeRes(200, [
+        {{ name: 'README.md', path: 'README.md', sha: 'other-sha' }},
+        {{ name: 'StorableSidebar.json', path: 'StorableSidebar.json', sha: 'sha-large-root-003' }},
+      ]);
+    }}
+    if (url === 'https://api.github.com/repos/owner/priv/git/blobs/sha-large-root-003') {{
+      return makeRes(200, {{
+        sha: 'sha-large-root-003',
+        encoding: 'base64',
+        content: sampleB64,
+      }});
+    }}
+    throw new Error('Unexpected URL: ' + url);
+  }};
+  const res = await fetchGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'main', path: 'StorableSidebar.json', token: 'pat-3' }},
+    mockFetch
+  );
+  assert.deepEqual(res.raw, samplePayload);
+  assert.equal(res.sha, 'sha-large-root-003');
+  assert.equal(res.via, 'dir+blob');
+  assert.equal(calls.length, 3);
+}}
+
+// Case 3b: 403 too_large for nested path -> list parent dir -> Git Blobs API
+{{
+  const calls = [];
+  const mockFetch = async (url) => {{
+    calls.push(url);
+    if (url === 'https://api.github.com/repos/owner/priv/contents/arc/state/StorableSidebar.json?ref=sync') {{
+      return makeRes(403, {{ message: 'File is too large for Contents API (> 1 MB)' }});
+    }}
+    if (url === 'https://api.github.com/repos/owner/priv/contents/arc/state?ref=sync') {{
+      return makeRes(200, [
+        {{ name: 'StorableSidebar.json', path: 'arc/state/StorableSidebar.json', sha: 'sha-large-nested-004' }},
+      ]);
+    }}
+    if (url === 'https://api.github.com/repos/owner/priv/git/blobs/sha-large-nested-004') {{
+      return makeRes(200, {{
+        sha: 'sha-large-nested-004',
+        encoding: 'base64',
+        content: sampleB64,
+      }});
+    }}
+    throw new Error('Unexpected URL: ' + url);
+  }};
+  const res = await fetchGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'sync', path: '/arc/state/StorableSidebar.json', token: 'pat-4' }},
+    mockFetch
+  );
+  assert.deepEqual(res.raw, samplePayload);
+  assert.equal(res.sha, 'sha-large-nested-004');
+  assert.equal(res.via, 'dir+blob');
+  assert.equal(calls.length, 3);
+}}
+
+// Case 4: saveGithubJsonFile missing sha & HTTP 409 conflict
+await assert.rejects(
+  () => saveGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'main', path: 'StorableSidebar.json', token: 'pat', sha: null, raw: samplePayload }},
+    async () => {{ throw new Error('Should not fetch when sha missing'); }}
+  ),
+  /SHA/i
+);
+
+await assert.rejects(
+  () => saveGithubJsonFile(
+    {{ repo: 'owner/priv', branch: 'main', path: 'StorableSidebar.json', token: 'pat', sha: 'old-sha', raw: samplePayload }},
+    async () => makeRes(409, {{ message: 'StorableSidebar.json does not match old-sha' }})
+  ),
+  /409|SHA/i
+);
+
+console.log('NODE_GH_FALLBACK_OK');
+"""
+        res = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"Node GitHub test failed:\nSTDOUT:{res.stdout}\nSTDERR:{res.stderr}")
+        self.assertIn("NODE_GH_FALLBACK_OK", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

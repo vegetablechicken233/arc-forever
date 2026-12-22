@@ -31,6 +31,8 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from patcher.process_guard import ensure_arc_not_running
+
 SYNC_FILES: Tuple[str, ...] = (
     "StorableSidebar.json",
     "StorableWindows.json",
@@ -99,6 +101,12 @@ def get_arc_support_dir(cfg: Dict) -> Path:
 
 def get_backup_dir(cfg: Dict) -> Path:
     return Path(cfg.get("backup_dir") or (DEFAULT_CONFIG_DIR / "backups")).expanduser()
+
+
+def get_log_dir(config_path: Optional[Path] = None) -> Path:
+    if config_path is not None:
+        return Path(config_path).expanduser().parent / "logs"
+    return DEFAULT_CONFIG_DIR / "logs"
 
 
 def snapshot_local_state(support_dir: Path, backup_root: Path, label: str = "pre-sync") -> Optional[Path]:
@@ -187,7 +195,8 @@ def _has_remote_branch(repo_dir: Path, branch: str) -> bool:
     return res.returncode == 0 and bool(res.stdout.strip())
 
 
-def github_pull(cfg: Dict) -> Dict:
+def github_pull(cfg: Dict, allow_running: bool = False) -> Dict:
+    ensure_arc_not_running("sync pull", allow_running=allow_running, error_cls=SyncError)
     support_dir = get_arc_support_dir(cfg)
     backup_root = get_backup_dir(cfg)
     repo_dir, branch, _url = _ensure_git_repo(cfg)
@@ -246,7 +255,7 @@ def github_pull(cfg: Dict) -> Dict:
     }
 
 
-def github_push(cfg: Dict, message: Optional[str] = None) -> Dict:
+def github_push(cfg: Dict, message: Optional[str] = None, force: bool = False) -> Dict:
     support_dir = get_arc_support_dir(cfg)
     backup_root = get_backup_dir(cfg)
     repo_dir, branch, _url = _ensure_git_repo(cfg)
@@ -254,6 +263,37 @@ def github_push(cfg: Dict, message: Optional[str] = None) -> Dict:
     restored_from = ensure_auth_state_present(
         support_dir, backup_root, extra_sources=[repo_dir / "StorableAuthState.json"]
     )
+
+    sidebar_src = support_dir / "StorableSidebar.json"
+    forced_empty_sidebar = False
+    if sidebar_src.exists():
+        from sync.rescue import inspect_sidebar_file
+
+        sb_check = inspect_sidebar_file(sidebar_src, source="current")
+        if not sb_check.valid_json or not sb_check.valid_sidebar:
+            raise SyncError(
+                f"Refusing to push corrupted or invalid StorableSidebar.json ({sidebar_src}): "
+                f"{sb_check.error or 'invalid sidebar schema'}. "
+                "Run `arc-forever recover-sidebar --list` to restore an intact snapshot."
+            )
+        if not sb_check.is_intact:
+            remote_sb = repo_dir / "StorableSidebar.json"
+            remote_intact = (
+                remote_sb.exists()
+                and inspect_sidebar_file(remote_sb, source="remote").is_intact
+            )
+            if not force:
+                extra = (
+                    " (sync repo currently holds an intact StorableSidebar.json that would be overwritten)"
+                    if remote_intact
+                    else ""
+                )
+                raise SyncError(
+                    f"Refusing to push empty StorableSidebar.json ({sidebar_src}: "
+                    f"spaces={sb_check.spaces}, pinned={sb_check.pinned_tabs}){extra}. "
+                    "Run `arc-forever recover-sidebar --list` to recover a backup, or pass `--force` to push anyway."
+                )
+            forced_empty_sidebar = True
 
     copied: List[str] = []
     for name in SYNC_FILES:
@@ -281,7 +321,7 @@ def github_push(cfg: Dict, message: Optional[str] = None) -> Dict:
         conflict_branch = f"conflict/{_host_slug()}-{_now_stamp()}"
         _git(repo_dir, "branch", conflict_branch, "HEAD")
         conflict_push = _git(repo_dir, "push", "-u", "origin", conflict_branch, check=False)
-        return {
+        res_conflict = {
             "backend": "github",
             "action": "push",
             "status": "conflict",
@@ -291,25 +331,31 @@ def github_push(cfg: Dict, message: Optional[str] = None) -> Dict:
             "stderr": push_res.stderr.strip(),
             "restored_auth_from": str(restored_from) if restored_from else None,
         }
+        if forced_empty_sidebar:
+            res_conflict["forced_empty_sidebar"] = True
+        return res_conflict
 
-    return {
+    res_ok: Dict = {
         "backend": "github",
         "action": "push",
         "status": "pushed" if committed else "up_to_date",
         "files": copied,
         "restored_auth_from": str(restored_from) if restored_from else None,
     }
+    if forced_empty_sidebar:
+        res_ok["forced_empty_sidebar"] = True
+    return res_ok
 
 
 # -------------------- Unified Dispatch & Launch Wrapper --------------------
 
 
-def do_pull(cfg: Dict) -> Dict:
-    return github_pull(cfg)
+def do_pull(cfg: Dict, allow_running: bool = False) -> Dict:
+    return github_pull(cfg, allow_running=allow_running)
 
 
-def do_push(cfg: Dict, message: Optional[str] = None) -> Dict:
-    return github_push(cfg, message=message)
+def do_push(cfg: Dict, message: Optional[str] = None, force: bool = False) -> Dict:
+    return github_push(cfg, message=message, force=force)
 
 
 def launch_arc_with_sync(
@@ -318,9 +364,12 @@ def launch_arc_with_sync(
     support_dir: Optional[Path] = None,
     backup_root: Optional[Path] = None,
     init_auth_if_missing: bool = False,
+    allow_running: bool = False,
 ) -> Dict:
     """Pre-launch pull + auth restore -> run Arc-Offline.app -> post-quit push."""
     from sync.rescue import init_auth_if_needed, inspect_auth_state
+
+    ensure_arc_not_running("launch", allow_running=allow_running, error_cls=SyncError)
 
     s_dir = support_dir or (get_arc_support_dir(cfg) if cfg else DEFAULT_ARC_SUPPORT)
     b_dir = backup_root or (get_backup_dir(cfg) if cfg else (DEFAULT_CONFIG_DIR / "backups"))
@@ -332,7 +381,7 @@ def launch_arc_with_sync(
 
     if cfg is not None:
         try:
-            result["pre_launch_pull"] = do_pull(cfg)
+            result["pre_launch_pull"] = do_pull(cfg, allow_running=allow_running)
         except Exception as exc:
             result["pre_launch_pull_warning"] = str(exc)
 
@@ -342,6 +391,7 @@ def launch_arc_with_sync(
             result["pre_launch_auth_initialized"] = init_auth_if_needed(
                 support_dir=s_dir,
                 backup_root=b_dir,
+                allow_running=allow_running,
             )
         else:
             result["auth_warning"] = (
@@ -368,20 +418,25 @@ def render_launchagent_plist(
     interval_seconds: int = 1800,
     config_path: Optional[str] = None,
     label: str = "io.arc-forever.sync",
+    log_dir: Optional[Path] = None,
 ) -> bytes:
     """Generate a macOS LaunchAgent plist for periodic background backup pushes."""
     args = [cli_path, "sync"]
     if config_path:
         args.extend(["--config", config_path])
     args.append("push")
-    log_dir = str(DEFAULT_CONFIG_DIR / "logs")
+    resolved_log_dir = (
+        Path(log_dir).expanduser()
+        if log_dir is not None
+        else get_log_dir(Path(config_path) if config_path else None)
+    )
     payload = {
         "Label": label,
         "ProgramArguments": args,
         "StartInterval": int(interval_seconds),
         "RunAtLoad": True,
-        "StandardOutPath": f"{log_dir}/sync.out.log",
-        "StandardErrorPath": f"{log_dir}/sync.err.log",
+        "StandardOutPath": str(resolved_log_dir / "sync.out.log"),
+        "StandardErrorPath": str(resolved_log_dir / "sync.err.log"),
         "EnvironmentVariables": {
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
         },
@@ -398,6 +453,7 @@ def write_sample_config(
     local_repo_dir: Optional[str] = None,
 ) -> Path:
     config_path.parent.mkdir(parents=True, exist_ok=True)
+    get_log_dir(config_path).mkdir(parents=True, exist_ok=True)
     supp = str(Path(support_dir).expanduser()) if support_dir else str(DEFAULT_ARC_SUPPORT)
     bk = str(Path(backup_dir).expanduser()) if backup_dir else str(DEFAULT_CONFIG_DIR / "backups")
     repo_dir = str(Path(local_repo_dir).expanduser()) if local_repo_dir else str(DEFAULT_CONFIG_DIR / "sync-repo")
@@ -438,10 +494,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--backup-dir", default=None, help="Local backup dir (default ~/.config/arc-forever/backups)")
     p_init.add_argument("--local-repo-dir", default=None, help="Local git working clone dir")
 
-    sub.add_parser("pull", parents=[cfg_parent], help="Pull remote state files into Arc support directory (with backup)")
+    p_pull = sub.add_parser("pull", parents=[cfg_parent], help="Pull remote state files into Arc support directory (with backup)")
+    p_pull.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow pulling even if Arc / Arc Offline is currently running",
+    )
 
     p_push = sub.add_parser("push", parents=[cfg_parent], help="Push local Arc state files to remote")
     p_push.add_argument("-m", "--message", help="Sync commit message")
+    p_push.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow pushing an empty StorableSidebar.json (corrupted JSON is still refused)",
+    )
 
     p_launch = sub.add_parser("launch", parents=[cfg_parent], help="Pull + restore auth -> launch Arc-Offline.app -> push on quit")
     p_launch.add_argument("--app", default=str(DEFAULT_OFFLINE_APP))
@@ -453,11 +519,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Synthesize local StorableAuthState.json if missing, empty, or signed out",
     )
+    p_launch.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow launching even if Arc / Arc Offline is already running",
+    )
 
     p_la = sub.add_parser("launchagent", parents=[cfg_parent], help="Generate macOS LaunchAgent plist for periodic push")
     p_la.add_argument("--interval", type=int, default=1800, help="Sync interval in seconds (default 1800)")
     p_la.add_argument("--cli-path", default=str(Path(__file__).resolve().parent.parent / "bin" / "arc-forever"))
     p_la.add_argument("--output", help="Write plist to file (otherwise print to stdout)")
+    p_la.add_argument("--dry-run", action="store_true", help="Print plist without creating files or log directories")
     return p
 
 
@@ -479,10 +551,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"Config written to {out} (mode 0600)")
             return 0
         if args.command == "pull":
-            print(json.dumps(do_pull(load_config(cfg_path)), indent=2))
+            print(json.dumps(do_pull(load_config(cfg_path), allow_running=args.allow_running), indent=2))
             return 0
         if args.command == "push":
-            print(json.dumps(do_push(load_config(cfg_path), message=args.message), indent=2))
+            print(json.dumps(do_push(load_config(cfg_path), message=args.message, force=args.force), indent=2))
             return 0
         if args.command == "launch":
             cfg = None if args.no_sync else (load_config(cfg_path) if cfg_path.exists() else None)
@@ -494,23 +566,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         support_dir=Path(args.support_dir) if args.support_dir else None,
                         backup_root=Path(args.backup_dir) if args.backup_dir else None,
                         init_auth_if_missing=args.init_auth_if_missing,
+                        allow_running=args.allow_running,
                     ),
                     indent=2,
                 )
             )
             return 0
         if args.command == "launchagent":
+            log_dir = get_log_dir(cfg_path)
             plist_bytes = render_launchagent_plist(
                 cli_path=args.cli_path,
                 interval_seconds=args.interval,
-                config_path=args.config,
+                config_path=cfg_arg,
+                log_dir=log_dir,
             )
+            if args.dry_run:
+                sys.stdout.buffer.write(plist_bytes)
+                return 0
             if args.output:
+                log_dir.mkdir(parents=True, exist_ok=True)
                 out = Path(args.output)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes(plist_bytes)
                 print(f"LaunchAgent written to {out}")
             else:
+                log_dir.mkdir(parents=True, exist_ok=True)
                 sys.stdout.buffer.write(plist_bytes)
             return 0
     except SyncError as exc:

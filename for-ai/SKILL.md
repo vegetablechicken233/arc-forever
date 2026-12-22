@@ -23,7 +23,11 @@ All commands assume you are inside the `arc-forever` repository root and invoke 
    and report the error instead of forcing or guessing offsets.
 2. **Never kill Arc without asking**: Check whether Arc is running (`pgrep -x Arc`), and if it is,
    ask the user to quit Arc (or confirm you may quit it) before patching, restoring a sidebar, or
-   modifying `StorableAuthState.json`.
+   modifying `StorableAuthState.json`. Write-capable CLI commands (`recover-sidebar --restore`,
+   `init-offline-auth`, `lock-auth`, `sync pull`, `freeze`, `launch`, and `patch` when modifying
+   auth or overwriting a running destination app) also enforce a built-in running-process guard and
+   refuse writes unless `--allow-running` is explicitly passed (`--list`, `--dry-run`, and periodic
+   background `sync push` are never blocked).
 3. **Never touch original `/Applications/Arc.app`**: `patch` must ALWAYS write to a separate app
    bundle (default `/Applications/Arc-Offline.app`). Never patch `/Applications/Arc.app` in-place.
 4. **Private repository ONLY for sync**: `StorableAuthState.json` and `StorableSidebar.json` contain
@@ -170,7 +174,9 @@ Strictly syncs ONLY the 4 state files (`StorableSidebar.json`, `StorableWindows.
    ```bash
    ./bin/arc-forever sync init --url git@github.com:<your-username>/arc-sync-private.git
    ```
-3. Push initial state from the primary Mac:
+3. Push initial state from the primary Mac (`sync push` validates `StorableSidebar.json` before
+   pushing and refuses corrupted JSON or empty sidebars; pass `--force` only if intentionally
+   pushing an empty sidebar):
    ```bash
    ./bin/arc-forever sync push -m "initial arc state"
    ```
@@ -182,14 +188,16 @@ Strictly syncs ONLY the 4 state files (`StorableSidebar.json`, `StorableWindows.
    ```bash
    ./bin/arc-forever launch
    ```
-6. Optional periodic background backup (macOS LaunchAgent every 30 min):
+6. Optional periodic background backup (macOS LaunchAgent every 30 min; `sync init` and
+   `sync launchagent` automatically create the log directory `~/.config/arc-forever/logs`):
    ```bash
    ./bin/arc-forever sync launchagent --output ~/Library/LaunchAgents/io.arc-forever.sync.plist
    ```
 7. Optional Web Portal (`web/` hosted on GitHub Pages):
    User opens the static portal, switches to **GitHub 私有仓库**, enters `<owner>/<repo>` and a
    Fine-grained PAT scoped ONLY to `Contents: Read and write` on that single private repo. The PAT
-   stays exclusively in browser `localStorage`.
+   stays exclusively in browser `localStorage`. Sidebars larger than 1 MB automatically fall back
+   from the GitHub Contents API to the Git Blobs API.
 
 ## Rollback & Recovery Reference
 

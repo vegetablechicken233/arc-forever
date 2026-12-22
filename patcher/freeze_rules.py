@@ -22,6 +22,12 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
+from patcher.process_guard import ensure_arc_not_running
+
+
+class FreezeError(RuntimeError):
+    """Raised when a freeze operation cannot safely proceed."""
+
 ARC_DOMAINS: Sequence[str] = (
     "releases.arc.net.s3.us-east-2.amazonaws.com",
     "releases.arc.net",
@@ -83,8 +89,10 @@ def cold_backup(
     return dest
 
 
-def freeze_defaults(dry_run: bool = False) -> List[str]:
+def freeze_defaults(dry_run: bool = False, allow_running: bool = False) -> List[str]:
     """Disable Sparkle auto-updates & cloud sync in macOS defaults and lock LaunchDarkly cache."""
+    if not dry_run:
+        ensure_arc_not_running("freeze-defaults", allow_running=allow_running, error_cls=FreezeError)
     actions: List[str] = []
     cmds = [
         ["defaults", "write", ARC_BUNDLE_ID, "SUEnableAutomaticChecks", "-bool", "false"],
@@ -262,6 +270,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     p_fr = sub.add_parser("freeze-defaults", help="Disable Sparkle/Firebase sync via macOS defaults")
     p_fr.add_argument("--dry-run", action="store_true", help="Print actions without executing")
+    p_fr.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow modifying defaults/caches even if Arc / Arc Offline is currently running",
+    )
 
     p_rl = sub.add_parser("rules", help="Generate firewall & routing rules for all platforms")
     p_rl.add_argument("--output", default="generated-rules", help="Output directory for generated rule files")
@@ -279,7 +292,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"Cold backup created at: {dest}")
         return 0
     if args.command == "freeze-defaults":
-        actions = freeze_defaults(dry_run=args.dry_run)
+        try:
+            actions = freeze_defaults(dry_run=args.dry_run, allow_running=args.allow_running)
+        except FreezeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
         prefix = "[DRY RUN] " if args.dry_run else ""
         for a in actions:
             print(f"{prefix}{a}")

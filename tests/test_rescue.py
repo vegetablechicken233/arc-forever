@@ -22,6 +22,11 @@ SAMPLE_SIDEBAR = FIXTURES_DIR / "sample_sidebar.json"
 
 
 class TestInitOfflineAuth(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_init_when_missing_verifies_exact_arc_schema_and_apple_nsdate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -158,6 +163,11 @@ class TestInitOfflineAuth(unittest.TestCase):
 
 
 class TestRecoverSidebar(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _write_minimal_sidebar(self, path: Path, space_title: str, tab_count: int) -> None:
         raw = json.loads(SAMPLE_SIDEBAR.read_text(encoding="utf-8"))
         # Adjust title for distinction if needed; optionally trim spaces
@@ -274,6 +284,11 @@ class TestRecoverSidebar(unittest.TestCase):
 
 
 class TestCLIIntegration(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_cli_help_and_end_to_end_rescue_subcommands(self):
         help_res = subprocess.run(
             [sys.executable, str(CLI_PATH), "--help"],
@@ -290,7 +305,7 @@ class TestCLIIntegration(unittest.TestCase):
             bk = root / "backups"
             supp.mkdir()
 
-            # 1. init-offline-auth via unified CLI
+            # 1. init-offline-auth via unified CLI (--allow-running keeps subprocess deterministic even if host Arc is open)
             r_init = subprocess.run(
                 [
                     sys.executable,
@@ -304,6 +319,7 @@ class TestCLIIntegration(unittest.TestCase):
                     "CLI Tester",
                     "--email",
                     "cli@arc.local",
+                    "--allow-running",
                     "--json",
                 ],
                 text=True,
@@ -444,6 +460,83 @@ class TestCLIIntegration(unittest.TestCase):
             out2 = json.loads(buf2.getvalue())
             self.assertEqual(out2["offline_auth"]["action"], "dry_run")
             self.assertFalse((supp / "StorableAuthState.json").exists())
+
+
+class TestProcessGuardRescue(unittest.TestCase):
+    def test_init_offline_auth_and_recover_sidebar_guard_when_arc_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            supp = root / "Arc"
+            bk = root / "backups"
+            supp.mkdir()
+
+            active = supp / "StorableSidebar.json"
+            orig_active = '{"version": 1, "sidebar": {"containers": []}}\n'
+            active.write_text(orig_active, encoding="utf-8")
+            snap = supp / "StorableSidebar.2026-12-21-10-00-00-000.json"
+            shutil.copy2(SAMPLE_SIDEBAR, snap)
+
+            with mock.patch("patcher.process_guard.find_running_arc_pids", return_value=[4242]):
+                # 1. init-offline-auth: blocked without --allow-running, dry-run unaffected
+                with self.assertRaises(rescue.RescueError) as ctx_auth:
+                    rescue.init_offline_auth(support_dir=supp, backup_root=bk)
+                self.assertIn("--allow-running", str(ctx_auth.exception))
+                self.assertFalse((supp / "StorableAuthState.json").exists())
+
+                dry_auth = rescue.init_offline_auth(support_dir=supp, backup_root=bk, dry_run=True)
+                self.assertEqual(dry_auth["action"], "dry_run")
+                self.assertFalse((supp / "StorableAuthState.json").exists())
+
+                # CLI returns exit code 2 without --allow-running, 0 with --allow-running
+                buf_err = io.StringIO()
+                with mock.patch("sys.stderr", buf_err):
+                    rc_blocked = rescue.main(
+                        ["init-offline-auth", "--support-dir", str(supp), "--backup-dir", str(bk)]
+                    )
+                self.assertEqual(rc_blocked, 2)
+                self.assertIn("--allow-running", buf_err.getvalue())
+                self.assertFalse((supp / "StorableAuthState.json").exists())
+
+                buf_ok = io.StringIO()
+                with redirect_stdout(buf_ok):
+                    rc_ok = rescue.main(
+                        [
+                            "init-offline-auth",
+                            "--support-dir",
+                            str(supp),
+                            "--backup-dir",
+                            str(bk),
+                            "--allow-running",
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc_ok, 0)
+                self.assertTrue((supp / "StorableAuthState.json").exists())
+
+                # 2. recover-sidebar: --list and --dry-run unaffected; --restore blocked until --allow-running
+                buf_list = io.StringIO()
+                with redirect_stdout(buf_list):
+                    rc_list = rescue.main(
+                        ["recover-sidebar", "--list", "--support-dir", str(supp), "--backup-dir", str(bk), "--json"]
+                    )
+                self.assertEqual(rc_list, 0)
+                self.assertEqual(len(json.loads(buf_list.getvalue())["candidates"]), 1)
+
+                dry_rec = rescue.restore_sidebar_snapshot("latest", support_dir=supp, backup_root=bk, dry_run=True)
+                self.assertEqual(dry_rec["action"], "dry_run")
+                self.assertEqual(active.read_text(encoding="utf-8"), orig_active)
+
+                with self.assertRaises(rescue.RescueError) as ctx_rec:
+                    rescue.restore_sidebar_snapshot("latest", support_dir=supp, backup_root=bk)
+                self.assertIn("--allow-running", str(ctx_rec.exception))
+                self.assertEqual(active.read_text(encoding="utf-8"), orig_active)
+                self.assertFalse(bk.exists())
+
+                res_rec = rescue.restore_sidebar_snapshot(
+                    "latest", support_dir=supp, backup_root=bk, allow_running=True
+                )
+                self.assertEqual(res_rec["action"], "restored")
+                self.assertEqual(active.read_bytes(), snap.read_bytes())
 
 
 if __name__ == "__main__":

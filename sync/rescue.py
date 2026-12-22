@@ -33,6 +33,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from patcher.process_guard import ensure_arc_not_running
 from sync.sidebar_parser import APPLE_EPOCH_OFFSET, parse_sidebar
 
 DEFAULT_ARC_SUPPORT = Path.home() / "Library" / "Application Support" / "Arc"
@@ -256,6 +257,7 @@ def init_offline_auth(
     lock: bool = False,
     force: bool = False,
     dry_run: bool = False,
+    allow_running: bool = False,
 ) -> Dict[str, Any]:
     """Synthesize a local StorableAuthState.json with backup and overwrite safeguards."""
     support_dir = Path(support_dir).expanduser()
@@ -282,6 +284,8 @@ def init_offline_auth(
             "payload": payload,
         }
 
+    ensure_arc_not_running("init-offline-auth", allow_running=allow_running, error_cls=RescueError)
+
     backup_file: Optional[Path] = None
     if auth_path.exists():
         bdir = _make_unique_backup_dir(backup_root, "pre-init-auth")
@@ -294,7 +298,12 @@ def init_offline_auth(
     if lock:
         from patcher.arc_patch import lock_auth_state
 
-        lock_res = lock_auth_state(support_dir=support_dir, backup_root=backup_root, unlock=False)
+        lock_res = lock_auth_state(
+            support_dir=support_dir,
+            backup_root=backup_root,
+            unlock=False,
+            allow_running=allow_running,
+        )
 
     return {
         "action": "initialized",
@@ -312,6 +321,7 @@ def init_auth_if_needed(
     backup_root: Path = DEFAULT_BACKUP_ROOT,
     lock: bool = False,
     dry_run: bool = False,
+    allow_running: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Initialize offline auth only when StorableAuthState.json is missing/empty/signed-out."""
     support_dir = Path(support_dir).expanduser()
@@ -324,6 +334,7 @@ def init_auth_if_needed(
         lock=lock,
         force=False,
         dry_run=dry_run,
+        allow_running=allow_running,
     )
 
 
@@ -599,6 +610,7 @@ def restore_sidebar_snapshot(
     backup_root: Path = DEFAULT_BACKUP_ROOT,
     force: bool = False,
     dry_run: bool = False,
+    allow_running: bool = False,
 ) -> Dict[str, Any]:
     """Safely restore a sidebar snapshot over <support_dir>/StorableSidebar.json."""
     support_dir = Path(support_dir).expanduser()
@@ -648,6 +660,8 @@ def restore_sidebar_snapshot(
             "forced": bool(force and not chosen.is_intact),
             "candidate": chosen.to_dict(),
         }
+
+    ensure_arc_not_running("recover-sidebar --restore", allow_running=allow_running, error_cls=RescueError)
 
     backup_file: Optional[Path] = None
     if dest.exists():
@@ -788,6 +802,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Overwrite an existing valid session (creates a timestamped backup first)",
     )
     p_auth.add_argument("--dry-run", action="store_true", help="Preview action without modifying files")
+    p_auth.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow writing even if Arc / Arc Offline is currently running",
+    )
     p_auth.add_argument("--json", action="store_true", help="Emit JSON output")
 
     p_rec = sub.add_parser(
@@ -821,6 +840,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Allow restoring a corrupted or empty snapshot",
     )
     p_rec.add_argument("--dry-run", action="store_true", help="Preview restore without modifying files")
+    p_rec.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow restoring even if Arc / Arc Offline is currently running",
+    )
     p_rec.add_argument("--json", action="store_true", help="Emit JSON output")
     return p
 
@@ -838,6 +862,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 lock=args.lock,
                 force=args.force,
                 dry_run=args.dry_run,
+                allow_running=args.allow_running,
             )
             if args.json:
                 print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -869,6 +894,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     backup_root=backup_root,
                     force=args.force,
                     dry_run=args.dry_run,
+                    allow_running=args.allow_running,
                 )
                 if args.json:
                     print(json.dumps(res, indent=2, ensure_ascii=False))

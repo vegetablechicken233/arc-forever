@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from patcher.process_guard import ensure_arc_not_running
+
 # Mach-O constants
 FAT_MAGIC = 0xCAFEBABE
 FAT_CIGAM = 0xBEBAFECA
@@ -805,10 +807,13 @@ def patch_app_bundle(
     backup_root: Path = DEFAULT_BACKUP_ROOT,
     force: bool = False,
     skip_backup: bool = False,
+    allow_running: bool = False,
 ) -> Tuple[InspectionReport, Optional[Path]]:
     """Copy Arc.app -> Arc-Offline.app, patch arm64 binary & plists, ad-hoc sign, and verify."""
     if source_app.resolve() == dest_app.resolve():
         raise PatchError("Refusing to patch source app in-place; specify a separate destination .app")
+
+    ensure_arc_not_running("patch", allow_running=allow_running, app_path=dest_app, error_cls=PatchError)
 
     bin_path, bundle_path, version = resolve_app_binary(source_app)
     if bundle_path is None:
@@ -849,8 +854,14 @@ def lock_auth_state(
     support_dir: Path = DEFAULT_ARC_SUPPORT,
     backup_root: Path = DEFAULT_BACKUP_ROOT,
     unlock: bool = False,
+    allow_running: bool = False,
 ) -> dict:
     """Protect StorableAuthState.json with a backup copy + macOS chflags uchg."""
+    ensure_arc_not_running(
+        "lock-auth --unlock" if unlock else "lock-auth",
+        allow_running=allow_running,
+        error_cls=PatchError,
+    )
     auth_file = support_dir / "StorableAuthState.json"
     if not auth_file.exists():
         raise PatchError(f"StorableAuthState.json not found: {auth_file}")
@@ -915,11 +926,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Synthesize local StorableAuthState.json if missing, empty, or signed out",
     )
+    p_pat.add_argument(
+        "--lock-auth",
+        action="store_true",
+        help="Also back up and lock StorableAuthState.json with chflags uchg after patching",
+    )
+    p_pat.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow patching/auth writes even if Arc or destination app is currently running",
+    )
     p_pat.add_argument("--json", action="store_true", help="Emit JSON output")
 
     p_lock = sub.add_parser("lock-auth", help="Back up and lock StorableAuthState.json with chflags uchg")
     p_lock.add_argument("--support-dir", default=str(DEFAULT_ARC_SUPPORT))
     p_lock.add_argument("--unlock", action="store_true", help="Remove uchg immutable flag")
+    p_lock.add_argument(
+        "--allow-running",
+        action="store_true",
+        help="Allow locking/unlocking even if Arc / Arc Offline is currently running",
+    )
     return p
 
 
@@ -957,6 +983,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             support_dir=support_dir,
                             backup_root=backup_root,
                             dry_run=dry_run,
+                            allow_running=args.allow_running,
                         ),
                         None,
                     )
@@ -977,6 +1004,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         out_obj["offline_auth"] = auth_init_res
                     if auth_notice is not None:
                         out_obj["auth_notice"] = auth_notice
+                    if args.lock_auth:
+                        out_obj["would_lock_auth"] = True
                     print(json.dumps(out_obj, indent=2))
                 else:
                     print("[DRY RUN] No files modified.\n")
@@ -985,7 +1014,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         print(f"\n[DRY RUN] Would initialize offline StorableAuthState.json at: {auth_init_res['path']}")
                     elif auth_notice is not None:
                         print(f"\nNote: {auth_notice}")
+                    if args.lock_auth:
+                        print(f"\n[DRY RUN] Would lock StorableAuthState.json under: {support_dir}")
                 return 0
+
+            if args.init_auth_if_missing or args.lock_auth:
+                ensure_arc_not_running("patch", allow_running=args.allow_running, error_cls=PatchError)
+
             report, backup_dir = patch_app_bundle(
                 source_app=source_path,
                 dest_app=Path(args.dest),
@@ -993,8 +1028,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 backup_root=backup_root,
                 force=args.force,
                 skip_backup=args.skip_backup,
+                allow_running=args.allow_running,
             )
             auth_init_res, auth_notice = _handle_auth(dry_run=False)
+            auth_lock_res = (
+                lock_auth_state(
+                    support_dir=support_dir,
+                    backup_root=backup_root,
+                    unlock=False,
+                    allow_running=args.allow_running,
+                )
+                if args.lock_auth
+                else None
+            )
             if args.json:
                 print(
                     json.dumps(
@@ -1002,6 +1048,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             "report": report.to_dict(),
                             "backup_dir": str(backup_dir) if backup_dir else None,
                             "offline_auth": auth_init_res,
+                            "auth_lock": auth_lock_res,
                             "auth_notice": auth_notice,
                         },
                         indent=2,
@@ -1015,12 +1062,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     print(f"Offline auth initialized at: {auth_init_res['path']}")
                 elif auth_notice is not None:
                     print(f"Note: {auth_notice}")
+                if auth_lock_res is not None:
+                    print(f"Auth state locked at: {auth_lock_res['path']}")
                 print()
                 print(format_report(report))
             return 0
 
         if args.command == "lock-auth":
-            res = lock_auth_state(support_dir=Path(args.support_dir), unlock=args.unlock)
+            res = lock_auth_state(
+                support_dir=Path(args.support_dir),
+                unlock=args.unlock,
+                allow_running=args.allow_running,
+            )
             print(json.dumps(res, indent=2))
             return 0
 

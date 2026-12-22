@@ -139,7 +139,7 @@ Only syncs the 4 lightweight JSON state files (`StorableSidebar.json`, `Storable
 # 1) Create a PRIVATE GitHub repository first (must be Private!)
 ./bin/arc-forever sync init --url git@github.com:<your-username>/arc-sync-private.git
 
-# 2) Manual push / pull (backs up before write; pushes divergence to conflict/<host>-<ts>)
+# 2) Manual push / pull (validates StorableSidebar.json before push; blocks pull while Arc is running)
 ./bin/arc-forever sync push
 ./bin/arc-forever sync pull
 
@@ -153,7 +153,7 @@ Only syncs the 4 lightweight JSON state files (`StorableSidebar.json`, `Storable
 **Static Web Portal (`web/`)**: live at https://vegetablechicken233.github.io/arc-forever/ (or fork and enable GitHub Pages via Actions using `.github/workflows/deploy-pages.yml`):
 1. **Demo mode**: explore with built-in anonymized sample Spaces.
 2. **Local file**: drag and drop `StorableSidebar.json` to browse, search, edit, and export bookmarks 100% locally in your browser.
-3. **Private GitHub repo**: connect `<your-username>/arc-sync-private` with a single-repo Fine-grained PAT (`Contents: Read and write`), stored only in your browser's `localStorage`, to view and edit your Spaces from mobile or any computer.
+3. **Private GitHub repo**: connect `<your-username>/arc-sync-private` with a single-repo Fine-grained PAT (`Contents: Read and write`), stored only in your browser's `localStorage`, to view and edit your Spaces from mobile or any computer (automatically falls back to the Git Blobs API for `StorableSidebar.json` files larger than 1 MB).
 
 ---
 
@@ -197,7 +197,7 @@ Arc Forever uses **zero backend servers** and **zero third-party Python dependen
 - Cross-device sync talks directly to your own **Private** GitHub repository (syncing only the 4 `Storable*.json` state files, never Chromium `User Data`). Never sync to a public repository, since `StorableAuthState.json` and `StorableSidebar.json` contain your local session and personal bookmarks.
 - In the GitHub Pages Web Portal, your single-repo Fine-grained PAT is stored strictly in browser `localStorage` and sent only to `api.github.com`.
 - **How to revert completely**: delete `/Applications/Arc-Offline.app` (your original `/Applications/Arc.app` is never modified). Backups live in `~/.config/arc-forever/backups/`. Unlock auth with `./bin/arc-forever lock-auth --unlock`.
-- **What if two Macs edit simultaneously**: `sync push` never force-pushes over remote changes; it saves local commits to `conflict/<hostname>-<timestamp>` and keeps a local snapshot.
+- **What if two Macs edit simultaneously**: `sync push` validates `StorableSidebar.json` integrity before committing (refusing corrupted or empty sidebars unless `--force` is passed for an empty sidebar) and never force-pushes over remote changes — it saves local commits to `conflict/<hostname>-<timestamp>` and keeps a local snapshot. Write commands (`recover-sidebar --restore`, `init-offline-auth`, `lock-auth`, `sync pull`, `freeze`, `launch`) also detect running Arc processes and require quitting Arc first (or passing `--allow-running`).
 
 ## License
 

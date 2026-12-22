@@ -43,18 +43,181 @@ function downloadFile(filename, content, mime = "text/plain;charset=utf-8") {
   URL.revokeObjectURL(url);
 }
 
-function utf8ToBase64(str) {
+export function utf8ToBase64(str) {
   const bytes = new TextEncoder().encode(str);
   let binary = "";
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   return btoa(binary);
 }
 
-function base64ToUtf8(b64) {
-  const binary = atob(b64.replace(/\s/g, ""));
+export function base64ToUtf8(b64) {
+  const binary = atob(String(b64).replace(/\s/g, ""));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new TextDecoder("utf-8").decode(bytes);
+}
+
+function normalizeGithubPath(rawPath) {
+  return String(rawPath || "")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
+}
+
+function encodeGithubPath(normalizedPath) {
+  if (!normalizedPath) return "";
+  return normalizedPath
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
+function isTooLargeError(errBody) {
+  if (!errBody || typeof errBody !== "object") return false;
+  if (
+    Array.isArray(errBody.errors) &&
+    errBody.errors.some((e) => e && e.code === "too_large")
+  ) {
+    return true;
+  }
+  const msg = String(errBody.message || "");
+  return /too\s+large|1\s*mb/i.test(msg);
+}
+
+async function safeReadJson(res) {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGithubBlobJson({ repo, sha, headers, fetchImpl }) {
+  const blobUrl = `https://api.github.com/repos/${repo}/git/blobs/${encodeURIComponent(sha)}`;
+  const blobRes = await fetchImpl(blobUrl, { headers });
+  if (!blobRes.ok) {
+    const errBody = await safeReadJson(blobRes);
+    const detail = errBody?.message ? ` (${errBody.message})` : "";
+    throw new Error(`GitHub Git Blobs API ${blobRes.status}${detail}`);
+  }
+  const blobData = await blobRes.json();
+  if (blobData.encoding !== "base64" || typeof blobData.content !== "string") {
+    throw new Error(`Unsupported Git Blob encoding: ${blobData.encoding || "unknown"}`);
+  }
+  return JSON.parse(base64ToUtf8(blobData.content));
+}
+
+export async function fetchGithubJsonFile(
+  { repo, branch = "main", path = "StorableSidebar.json", token },
+  fetchImpl = globalThis.fetch
+) {
+  const normalizedPath = normalizeGithubPath(path) || "StorableSidebar.json";
+  const encodedPath = encodeGithubPath(normalizedPath);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+  };
+  const contentsUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
+  const res = await fetchImpl(contentsUrl, { headers });
+
+  if (res.ok) {
+    const data = await res.json();
+    if (
+      data &&
+      data.encoding === "base64" &&
+      typeof data.content === "string" &&
+      data.content.trim().length > 0
+    ) {
+      return {
+        raw: JSON.parse(base64ToUtf8(data.content)),
+        sha: data.sha || null,
+        via: "contents",
+      };
+    }
+    if (data && data.sha) {
+      const raw = await fetchGithubBlobJson({ repo, sha: data.sha, headers, fetchImpl });
+      return {
+        raw,
+        sha: data.sha,
+        via: "blob",
+      };
+    }
+    throw new Error("GitHub Contents API returned empty content without blob SHA");
+  }
+
+  const errBody = await safeReadJson(res);
+  if (res.status === 403 && isTooLargeError(errBody)) {
+    const slashIdx = normalizedPath.lastIndexOf("/");
+    const parentDir = slashIdx === -1 ? "" : normalizedPath.slice(0, slashIdx);
+    const fileName = slashIdx === -1 ? normalizedPath : normalizedPath.slice(slashIdx + 1);
+    const encodedParent = encodeGithubPath(parentDir);
+    const dirUrl = `https://api.github.com/repos/${repo}/contents${encodedParent ? `/${encodedParent}` : ""}?ref=${encodeURIComponent(branch)}`;
+    const dirRes = await fetchImpl(dirUrl, { headers });
+    if (!dirRes.ok) {
+      const dirErr = await safeReadJson(dirRes);
+      const detail = dirErr?.message ? ` (${dirErr.message})` : "";
+      throw new Error(`GitHub directory lookup failed: API ${dirRes.status}${detail}`);
+    }
+    const entries = await dirRes.json();
+    if (!Array.isArray(entries)) {
+      throw new Error("GitHub directory lookup did not return a file list");
+    }
+    const match =
+      entries.find((e) => e && e.path === normalizedPath) ||
+      entries.find((e) => e && e.name === fileName);
+    if (!match || !match.sha) {
+      throw new Error(`Unable to locate SHA for ${normalizedPath} in parent directory`);
+    }
+    const raw = await fetchGithubBlobJson({ repo, sha: match.sha, headers, fetchImpl });
+    return {
+      raw,
+      sha: match.sha,
+      via: "dir+blob",
+    };
+  }
+
+  const detail = errBody?.message ? ` (${errBody.message})` : "";
+  throw new Error(`GitHub API ${res.status}${detail}`);
+}
+
+export async function saveGithubJsonFile(
+  { repo, branch = "main", path = "StorableSidebar.json", token, sha, raw },
+  fetchImpl = globalThis.fetch
+) {
+  if (!sha) {
+    throw new Error(
+      "缺少远端文件 SHA，请先点击「拉取」同步最新版本后再提交 (Missing remote file SHA; please load from GitHub first)"
+    );
+  }
+  const normalizedPath = normalizeGithubPath(path) || "StorableSidebar.json";
+  const encodedPath = encodeGithubPath(normalizedPath);
+  const url = `https://api.github.com/repos/${repo}/contents/${encodedPath}`;
+  const body = {
+    message: `web(arc-forever): update ${normalizedPath}`,
+    branch,
+    sha,
+    content: utf8ToBase64(JSON.stringify(raw, null, 2) + "\n"),
+  };
+  const res = await fetchImpl(url, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const errBody = await safeReadJson(res);
+    if (res.status === 409) {
+      throw new Error(
+        "远端文件已更新导致 SHA 冲突（HTTP 409），请先重新「拉取」后再提交 (SHA conflict: remote file changed, please reload before saving)"
+      );
+    }
+    const detail = errBody?.message ? ` (${errBody.message})` : "";
+    throw new Error(`GitHub API ${res.status}${detail}`);
+  }
+  const data = await res.json();
+  return { sha: data.content?.sha || sha };
 }
 
 function setSidebarData(raw, sourceLabel) {
@@ -162,8 +325,11 @@ function render() {
       const host = (() => {
         try { return new URL(app.url).hostname.replace(/^www\./, ""); } catch { return ""; }
       })();
-      a.innerHTML = `<strong>${(app.title || "?").slice(0, 2)}</strong><span></span>`;
-      a.querySelector("span").textContent = app.title || host;
+      const badge = document.createElement("strong");
+      badge.textContent = (app.title || "?").slice(0, 2);
+      const label = document.createElement("span");
+      label.textContent = app.title || host;
+      a.append(badge, label);
       a.title = `${app.title}\n${app.url}`;
       topEl.appendChild(a);
     }
@@ -311,17 +477,8 @@ async function githubLoad() {
   }
   setStatus("正在从 GitHub 拉取...");
   try {
-    const url = `https://api.github.com/repos/${repo}/contents/${encodeURIComponent(path).replace(/%2F/g, "/")}?ref=${encodeURIComponent(branch)}`;
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-      },
-    });
-    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-    const data = await res.json();
-    state.ghSha = data.sha;
-    const raw = JSON.parse(base64ToUtf8(data.content));
+    const { raw, sha } = await fetchGithubJsonFile({ repo, branch, path, token });
+    state.ghSha = sha;
     setSidebarData(raw, `GitHub ${repo}@${branch}`);
   } catch (err) {
     setStatus(`GitHub 拉取失败：${err.message}`, "err");
@@ -334,27 +491,24 @@ async function githubSave() {
     setStatus("请先拉取或加载数据并填写 GitHub 凭据", "err");
     return;
   }
+  if (!state.ghSha) {
+    setStatus(
+      "缺少远端文件 SHA，请先点击「拉取」同步最新版本后再提交 (Missing remote file SHA; please load first)",
+      "err"
+    );
+    return;
+  }
   setStatus("正在提交回 GitHub 私有仓库...");
   try {
-    const url = `https://api.github.com/repos/${repo}/contents/${encodeURIComponent(path).replace(/%2F/g, "/")}`;
-    const body = {
-      message: `web(arc-forever): update ${path}`,
+    const { sha } = await saveGithubJsonFile({
+      repo,
       branch,
-      content: utf8ToBase64(JSON.stringify(state.raw, null, 2) + "\n"),
-    };
-    if (state.ghSha) body.sha = state.ghSha;
-    const res = await fetch(url, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
+      path,
+      token,
+      sha: state.ghSha,
+      raw: state.raw,
     });
-    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-    const data = await res.json();
-    state.ghSha = data.content?.sha || state.ghSha;
+    state.ghSha = sha;
     state.dirty = false;
     setStatus(`已提交至 GitHub (${repo}@${branch})`, "ok");
   } catch (err) {
@@ -482,4 +636,6 @@ function init() {
   loadDemo();
 }
 
-init();
+if (typeof document !== "undefined") {
+  init();
+}

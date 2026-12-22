@@ -12,11 +12,12 @@
 
 - `bin/arc-forever`: Unified CLI entrypoint (Python 3 stdlib only, zero pip dependencies).
 - `patcher/arc_patch.py`: Dynamic arm64 Mach-O inspector and fail-closed offline patcher (`inspect`, `patch`, `lock-auth`). Never patches `/Applications/Arc.app` in-place; writes `/Applications/Arc-Offline.app`.
+- `patcher/process_guard.py`: Running Arc / Arc-Offline process guard that blocks conflicting state writes unless `--allow-running` is passed (never blocks `--list`, `--dry-run`, or `sync push`).
 - `patcher/freeze_rules.py`: Cold backup (`backup`), non-invasive macOS `defaults` freeze (`freeze`), and 5-platform firewall/proxy rule generator (`rules`: LuLu, Little Snitch, Clash/Mihomo, `/etc/hosts`, Windows Defender Firewall).
 - `sync/rescue.py`: Post-shutdown rescue commands — `init-offline-auth` (synthesizes local `StorableAuthState.json`) and `recover-sidebar` (scans & safely restores `StorableSidebar.*.json` snapshots and backups).
 - `sync/sidebar_parser.py`: Parses `StorableSidebar.json` (`parse`) and exports Netscape HTML, Markdown, normalized JSON, and single-Space shareable HTML (`export`).
-- `sync/arc_sync.py`: Private GitHub Repo Git sync (`sync init|pull|push|launchagent`) and `launch` wrapper (pre-launch pull + auth restore -> run `Arc-Offline.app` -> post-quit push). Strictly syncs only the 4 `Storable*.json` files, never `User Data/`.
-- `web/`: Zero-build static ES Module web portal for GitHub Pages (`index.html`, `app.js`, `parser.js`, `styles.css`, `demo-sidebar.json`, `llms.txt`) supporting Built-in Demo, Local Drag-and-Drop, and Direct Private GitHub Repo read/write (Fine-grained PAT stored only in browser `localStorage`).
+- `sync/arc_sync.py`: Private GitHub Repo Git sync (`sync init|pull|push|launchagent`) and `launch` wrapper (pre-launch pull + auth restore -> run `Arc-Offline.app` -> post-quit push). Strictly syncs only the 4 `Storable*.json` files (never `User Data/`), validates `StorableSidebar.json` integrity before `push`, and auto-creates LaunchAgent log directories.
+- `web/`: Zero-build static ES Module web portal for GitHub Pages (`index.html`, `app.js`, `parser.js`, `styles.css`, `demo-sidebar.json`, `llms.txt`) supporting Built-in Demo, Local Drag-and-Drop, and Direct Private GitHub Repo read/write (including automatic Git Blobs API fallback for >1 MB sidebars; Fine-grained PAT stored only in browser `localStorage`).
 - `for-ai/`: Agent templates (`SKILL.md`, `PROMPT.md`, `llms.txt`).
 
 ## CLI Quick Reference
@@ -24,19 +25,20 @@
 ```text
 ./bin/arc-forever inspect [/Applications/Arc.app]         # Read-only fail-closed arm64 Mach-O check
 ./bin/arc-forever backup                                  # Cold backup of Storable*.json + plists
-./bin/arc-forever patch [--init-auth-if-missing]          # Build /Applications/Arc-Offline.app
-./bin/arc-forever lock-auth [--unlock]                    # Back up & lock StorableAuthState.json (chflags uchg)
+./bin/arc-forever patch [--init-auth-if-missing] [--lock-auth] [--allow-running] # Build /Applications/Arc-Offline.app
+./bin/arc-forever lock-auth [--unlock] [--allow-running]  # Back up & lock StorableAuthState.json (chflags uchg)
 ./bin/arc-forever recover-sidebar --list                  # Scan & rank Arc dated sidebar snapshots
-./bin/arc-forever recover-sidebar --restore latest        # Restore newest intact sidebar (with pre-restore backup)
-./bin/arc-forever init-offline-auth --lock                # Synthesize local offline StorableAuthState.json
-./bin/arc-forever freeze [--dry-run]                      # Non-invasive macOS defaults freeze
+./bin/arc-forever recover-sidebar --restore latest [--allow-running] # Restore newest intact sidebar (with pre-restore backup)
+./bin/arc-forever init-offline-auth --lock [--allow-running] # Synthesize local offline StorableAuthState.json
+./bin/arc-forever freeze [--dry-run] [--allow-running]    # Non-invasive macOS defaults freeze
 ./bin/arc-forever rules --output ./generated-rules        # Generate 5-platform firewall/routing rules
 ./bin/arc-forever parse --stats-only                      # Inspect StorableSidebar.json stats
 ./bin/arc-forever export --format netscape -o out.html    # Export bookmarks (netscape|markdown|space-html|json)
-./bin/arc-forever sync init --url <PRIVATE_REPO_URL>      # Bind Private GitHub Repo
-./bin/arc-forever sync pull | push                        # Conflict-safe Git pull/push of 4 Storable*.json
-./bin/arc-forever sync launchagent --output <plist>       # Generate macOS LaunchAgent for periodic push
-./bin/arc-forever launch [--no-sync]                      # Pull + auth guard -> run Arc-Offline.app -> push
+./bin/arc-forever sync init --url <PRIVATE_REPO_URL>      # Bind Private GitHub Repo & create log dir
+./bin/arc-forever sync pull [--allow-running]             # Conflict-safe Git pull of 4 Storable*.json
+./bin/arc-forever sync push [--force]                     # Integrity-checked Git push (--force allows empty sidebar)
+./bin/arc-forever sync launchagent --output <plist>       # Generate macOS LaunchAgent & ensure log dir exists
+./bin/arc-forever launch [--no-sync] [--allow-running]    # Pull + auth guard -> run Arc-Offline.app -> push
 ```
 
 ## Critical Safety Rules
